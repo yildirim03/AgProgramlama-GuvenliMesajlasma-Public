@@ -1,0 +1,24 @@
+{
+  "name": "agprogramlama-guvenlimesajlasma",
+  "version": "1.0.0",
+  "description": "BSM451 Ag Programlama - TCP tabanli guvenli mesajlasma uygulamasi",
+  "main": "server/server.js",
+  "directories": {
+    "doc": "docs"
+  },
+    "scripts": {
+  "start": "node server/server.js",
+  "client": "node client/client.js"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/yildirim03/AgProgramlama-GuvenliMesajlasma.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "bugs": {
+    "url": "https://github.com/yildirim03/AgProgramlama-GuvenliMesajlasma/issues"
+  },
+  "homepage": "https://github.com/yildirim03/AgProgramlama-GuvenliMesajlasma#readme"
+}

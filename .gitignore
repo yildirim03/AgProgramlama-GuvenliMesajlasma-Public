@@ -1,0 +1,19 @@
+# Node.js paketleri
+node_modules/
+
+# Gizli ortam değişkenleri
+.env
+.env.*
+
+# Örnek ortam dosyası GitHub'a gönderilebilir
+!.env.example
+
+# macOS dosyaları
+.DS_Store
+
+# Log dosyaları
+*.log
+
+# Derleme ve geçici dosyalar
+dist/
+coverage/
