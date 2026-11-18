@@ -63,3 +63,34 @@ TCP altyapısı `feature/tcp-iyilestirmeler` dalından PR #1 ile `main` dalına 
 ### Hocam sorarsa nasıl açıklarım?
 
 `AGENTS.md` her görevde hangi bilgilerin kaydedileceğini tarif eder. Geliştirme günlüğü, değişiklikleri ve test sonuçlarını görev bazında saklar. Git dalını kaydetmek, bir çalışmanın hangi kod sürümünde yapıldığını bulmayı kolaylaştırır.
+
+## 2026-11-18 · PostgreSQL veritabanı altyapısının kurulması
+
+**Git dalı** `feature/postgresql-altyapi`.
+
+### Değişen dosyalar ve eklenen fonksiyonlar
+
+- `db/connection.js` içindeki `pgHavuzuOlustur()`, standart `PG*` ortam değişkenlerini kullanan bir `pg` bağlantı havuzu oluşturur. Bağlantı ilk sorgu sırasında açılır.
+- `db/init.js` içindeki `semayiKur()`, SQL dosyasını uygular ve işlem tamamlandığında havuzu kapatır. `db/schema.sql`, tek bir işlem içinde `users`, `offline_messages` ve teslim edilmemiş mesajların alıcıya göre aranmasını destekleyen indeksi oluşturur.
+- `package.json` ve `package-lock.json` ile `pg` bağımlılığı ve `npm run db:init` komutu eklendi. `.env.example` yalnızca örnek bağlantı değerleri ve boş parola alanı içeriyor. Mevcut Git dışlama kuralı yerel `.env` dosyasını kapsıyor.
+- `README.md` dosyasına macOS ve Windows kurulum adımları eklendi. Bu günlük, doğrulamaları ve açık işleri kaydediyor.
+
+### Test sonuçları
+
+- `npm test`, macOS üzerinde Node.js v25.9.0 ile, PostgreSQL çalışmazken yürütüldü. **13 başarılı, 0 başarısız.**
+- Geçici PostgreSQL 18.6 örneğinde `npm run db:init` başarılı oldu. Yerel `.env` ile ve doğrudan ortam değişkenleriyle bağlantı, ilk kurulum, ikinci çalıştırma, hatada geri alma, kullanıcı adı benzersizliği, yabancı anahtarlar, ikili veri alanları ve bekleyen mesaj indeksi kontrol edildi. Bu kontroller varsayılan TCP test paketinden ayrı yürütüldü.
+
+### Açık işler ve sıradaki adımlar
+
+- Windows kurulum adımları belgelendi. Windows üzerinde doğrudan çalıştırma doğrulanmadı.
+- Kayıt, giriş, çevrimdışı teslimat ve uçtan uca şifreleme henüz uygulanmadı. TCP mesaj akışı veritabanına yazmıyor. İleride mesajlar saklanmadan önce şifreleme uygulama tarafında yapılacak.
+
+### Proje Takip Özeti
+
+`feature/postgresql-altyapi` dalına isteğe bağlı PostgreSQL kurulumu, benzersiz kullanıcı adları ve parola hash'leri için kullanıcı tablosu ile şifreli çevrimdışı mesaj yapısı eklendi. PostgreSQL kapalıyken 13 TCP testi geçti. Şema ayrıca PostgreSQL 18.6 üzerinde doğrulandı.
+
+### Hocam sorarsa nasıl açıklarım?
+
+- **Bağlantı havuzu.** `pgHavuzuOlustur()`, sorguların tekrar kullanabileceği bağlantıları yönetir. Şema kurulumu gerektiğinde `semayiKur()` bu havuzu kullanır ve işi bitince kapatır.
+- **Şema ve veri bütünlüğü.** `UNIQUE` aynı kullanıcı adının iki kez eklenmesini engeller. Yabancı anahtarlar, gönderen ve alıcının mevcut kullanıcılar olmasını sağlar. Şema tek bir işlemde kurulduğu için hata olursa kısmi kurulum kalmaz.
+- **Parola ve mesaj alanları.** Kullanıcı tablosu parola hash'i için bir alan ayırır. Mesaj tablosu önceden şifrelenmiş ikili yük için tasarlandı. Şema, gelen baytların gerçekten şifreli olduğunu doğrulayamaz. Şifreleme ayrı bir uygulama adımıdır.
