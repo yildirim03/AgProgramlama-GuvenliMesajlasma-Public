@@ -1,0 +1,18 @@
+# Yerel test sertifikasının DNS ve IP adresleri.
+[req]
+distinguished_name = subject
+prompt = no
+x509_extensions = server_extensions
+
+[subject]
+CN = localhost
+
+[server_extensions]
+basicConstraints = critical, CA:FALSE
+keyUsage = critical, digitalSignature, keyEncipherment
+extendedKeyUsage = serverAuth
+subjectAltName = @addresses
+
+[addresses]
+DNS.1 = localhost
+IP.1 = 127.0.0.1

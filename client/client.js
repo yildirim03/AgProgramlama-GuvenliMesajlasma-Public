@@ -1,5 +1,7 @@
-const net = require("node:net");
+const { isIP } = require("node:net");
+const tls = require("node:tls");
 const readline = require("node:readline");
+const { YEREL_ADRES, sohbetPortunuOku, tlsDosyasiOku } = require("../tls/ayar");
 const {
   ISTEMCI_SATIR_SINIRI,
   SUNUCU_SATIR_SINIRI,
@@ -11,13 +13,30 @@ const {
   satirOkuyucu,
 } = require("../protocol");
 
+// ca güvenilecek sertifikadır. baglandi yalnızca TLS doğrulaması tamamlanınca çağrılır.
+function tlsBaglantisiKur({ host, port, ca }, baglandi) {
+  return tls.connect({
+    host,
+    port,
+    // SNI yalnız DNS adlarıyla kullanılır. IP adresi sertifikanın IP alanında doğrulanır.
+    servername: isIP(host) ? undefined : host,
+    ca: ca ?? tlsDosyasiOku("TLS_CA_FILE", "certs/server-cert.pem"),
+    minVersion: "TLSv1.2",
+    rejectUnauthorized: true,
+    checkServerIdentity: (_sunucuAdi, sertifika) => tls.checkServerIdentity(host, sertifika),
+  }, baglandi);
+}
+
 /**
- * girdi kullanıcı adıdır. port sunucunun dinlediği porttur.
- * giris, cikis ve hataCikisi terminal akışlarıdır. Testler bunların yerine kendi akışlarını verebilir.
- * İstemciyi başlatır. Dönen Promise normal kapanışta 0, hatada 1 ile sonuçlanır.
+ * girdi kullanıcı adıdır. host ve port TLS sunucusunun adresidir.
+ * giris, cikis ve hataCikisi terminal akışlarıdır. Testler akışları ve taşıma işlevini verebilir.
+ * Dönen Promise normal kapanışta 0, hatada 1 ile sonuçlanır.
  */
 async function istemciBaslat(girdi, {
-  port = 3000,
+  host = process.env.CHAT_HOST?.trim() || YEREL_ADRES,
+  port = sohbetPortunuOku(),
+  ca,
+  testIcinBaglantiKur = tlsBaglantisiKur,
   giris = process.stdin,
   cikis = process.stdout,
   hataCikisi = process.stderr,
@@ -28,7 +47,11 @@ async function istemciBaslat(girdi, {
     return 1;
   }
 
-  const socket = net.createConnection({ host: "localhost", port });
+  let baglantiHazir = false;
+  const socket = testIcinBaglantiKur({ host, port, ca }, () => {
+    baglantiHazir = true;
+    socket.write(`JOIN|${kullaniciAdi}\n`);
+  });
   socket.setEncoding("utf8");
   // readline, terminal girdisini satır satır okur ve CRLF'yi tek satır sonu sayar.
   const rl = readline.createInterface({ input: giris, output: cikis, crlfDelay: Infinity });
@@ -43,14 +66,9 @@ async function istemciBaslat(girdi, {
   }
 
   const joinSuresi = setTimeout(() => {
-    hataYaz("Sunucu bağlantısı veya JOIN onayı zaman aşımına uğradı.");
+    hataYaz("TLS bağlantısı veya JOIN onayı zaman aşımına uğradı.");
     socket.destroy();
   }, JOIN_BEKLEME_MS);
-
-  // TCP bağlantısı kurulunca ilk protokol satırı olarak JOIN gönderilir.
-  socket.on("connect", () => {
-    socket.write(`JOIN|${kullaniciAdi}\n`);
-  });
 
   // Sunucudan gelen tam satırlar içinde JOIN onayı ve reddi bağlantı durumunu belirler.
   socket.on("data", satirOkuyucu(SUNUCU_SATIR_SINIRI, (satir) => {
@@ -73,12 +91,17 @@ async function istemciBaslat(girdi, {
     socket.destroy();
   }));
 
-  // Bağlantı reddinde kullanıcıya hangi portu kontrol edeceğini bildir.
+  // Sertifika adı, el sıkışma ve açık bağlantı hatalarını ayrı bildir.
   socket.on("error", (hata) => {
-    const aciklama = hata.code === "ECONNREFUSED"
-      ? `Sunucuya bağlanılamadı. Sunucunun ${port} portunda çalıştığını kontrol et.`
-      : `Sunucu bağlantı hatası: ${hata.message}`;
-    hataYaz(aciklama);
+    if (hata.code === "ECONNREFUSED") {
+      hataYaz(`Sunucuya bağlanılamadı. ${host} adresini ve ${port} portunu kontrol et.`);
+    } else if (hata.code === "ERR_TLS_CERT_ALTNAME_INVALID") {
+      hataYaz(`TLS sertifikasındaki ad veya IP ${host} adresiyle eşleşmiyor.`);
+    } else if (!baglantiHazir) {
+      hataYaz(`TLS bağlantısı kurulamadı (${hata.code ?? "TLS hatası"}). Sunucu sertifikasını ve TLS_CA_FILE ayarını kontrol et.`);
+    } else {
+      hataYaz(`Sunucu bağlantı hatası: ${hata.message}`);
+    }
   });
 
   // Terminalden gelen satır, JOIN onayından sonra ve bayt sınırı içindeyse sunucuya yazılır.
@@ -117,6 +140,8 @@ async function istemciBaslat(girdi, {
       if (!kullaniciKapatti && kod === 0) {
         if (joinOnaylandi) {
           cikis.write("Sunucu bağlantısı kapandı.\n");
+        } else if (!baglantiHazir) {
+          hataYaz("Sunucu, TLS bağlantısı kurulmadan bağlantıyı kapattı.");
         } else {
           hataYaz("Sunucu, JOIN onayı vermeden bağlantıyı kapattı.");
         }
@@ -127,9 +152,14 @@ async function istemciBaslat(girdi, {
 }
 
 if (require.main === module) {
-  istemciBaslat(process.argv[2]).then((kod) => {
-    process.exitCode = kod;
-  });
+  istemciBaslat(process.argv[2])
+    .then((kod) => {
+      process.exitCode = kod;
+    })
+    .catch((hata) => {
+      console.error(`TLS istemcisi başlatılamadı: ${hata.message}`);
+      process.exitCode = 1;
+    });
 }
 
 module.exports = { istemciBaslat };

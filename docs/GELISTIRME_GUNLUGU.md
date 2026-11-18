@@ -125,3 +125,36 @@ Kullanıcı kayıt ve parola doğrulama servisleri eklendi. Parolalar rastgele s
 - **Salt ve scrypt.** Salt her kayıtta üretilen rastgele bir değerdir. Aynı parola iki kez kullanılsa bile ayrı salt değerleri farklı hash'ler üretir. Doğrulama sırasında saklanan salt ile aday parolanın hash'i tekrar hesaplanır.
 - **Parametreli SQL ve benzersizlik.** `kullaniciKaydet()`, SQL komutunu ve değerlerini ayrı gönderir. PostgreSQL bir kullanıcı adı ilk kez eklenirken kaydı oluşturur, çakışma varsa `ON CONFLICT DO NOTHING` ile ikinci kaydı atlar.
 - **Doğrulama yanıtı.** `kullaniciDogrula()`, yanlış parola ve bulunamayan kullanıcı için aynı hata mesajını verir. Geçerli biçimdeki aday parola iki durumda da scrypt işleminden geçer. Böylece yanıt ve hesaplama maliyeti hesap varlığını doğrudan ele vermez.
+
+## 2026-11-18 · TLS ile güvenli TCP bağlantısı
+
+**Git dalı** `feature/tls-guvenli-baglanti`.
+
+### Değişen dosyalar ve eklenen fonksiyonlar
+
+- `server/server.js` dosyasında `tlsSunucusuOlustur()`, sertifika ve özel anahtarı kullanarak TLS sunucusu oluşturur. Yalnızca el sıkışmayı tamamlayan soketler JOIN işleyicisine ulaşır. Broadcast içeriğinin sunucu konsoluna yazılması kaldırıldı.
+- `client/client.js` dosyasındaki `tlsBaglantisiKur()`, sunucu sertifikasını güven dosyasına ve `CHAT_HOST` adresine göre doğrular. `istemciBaslat()` JOIN satırını güvenli bağlantı hazır olduktan sonra gönderir. Sunucu ve istemci en az TLS 1.2 kullanır.
+- `tls/ayar.js` dosyasındaki `sohbetPortunuOku()` portu doğrular. `tlsDosyasiOku()` yapılandırılan sertifika veya anahtar dosyasını yükler. `.env.example` adres, port ve dosya yolu örneklerini içerir. `package.json` normal sunucu ve istemci komutlarının `.env` ayarlarını okumasını sağlar.
+- `tls/localhost.cnf`, `localhost` DNS adı ve `127.0.0.1` IP adresi için yerel OpenSSL şablonudur. `.gitignore` üretilen sertifika dizinini ve yaygın özel anahtar uzantılarını dışlar. `README.md` macOS, Windows ve yerel ağ kullanımını açıklar.
+- `test/tcp.test.js` içindeki mevcut protokol testleri açık TCP taşımasını yalnızca test kodundan seçer. `test/tls.test.js` geçici sertifikalarla yeni TLS senaryolarını çalıştırır.
+
+### Test sonuçları
+
+- `npm test`, macOS üzerinde Node.js v25.9.0 ile çalıştırıldı. **27 başarılı, 0 başarısız.** Mevcut 21 test korunuyor. Altı yeni test güvenilen ve güvenilmeyen sertifikaları, IP uyuşmazlığını, şifresiz bağlantının iki yönde reddini ve eksik sertifika dosyasıyla başlangıç hatasını kapsıyor.
+- TLS testleri macOS'un yerleşik LibreSSL komutuyla da geçti. OpenSSL bulunmadığında sertifika üreten beş test atlanır ve mevcut 21 test çalışmaya devam eder.
+- Geçici bir `.env`, farklı bir port ve yerel test sertifikasıyla normal sunucu ve istemci komutları ayrıca çalıştırıldı. İki istemcinin JOIN ve yayın akışı doğrulandı.
+
+### Açık işler ve sıradaki adımlar
+
+- macOS ve Windows arasında gerçek bir yerel ağ bağlantısı henüz sınanmadı. Kurulum ve sertifika adresi eşleştirme adımları README'de yer alıyor.
+- TLS, istemci ile sunucu arasındaki aktarımı koruyor. TCP üzerinden kayıt, giriş ve uçtan uca şifreleme sonraki aşamalara bırakıldı.
+
+### Proje Takip Özeti
+
+Normal sunucu ve istemci bağlantıları artık TLS gerektiriyor. İstemci güven zincirini ve adresi doğruladıktan sonra JOIN gönderiyor. Geçersiz sertifika veya başarısız el sıkışmada bağlantı kapanıyor. Altı yeni testle birlikte 27 otomatik test geçti.
+
+### Hocam sorarsa nasıl açıklarım?
+
+- **TLS el sıkışması.** `node:tls` önce güvenli kanalı kurar. Sunucu sertifikasını sunar. İstemci sertifikaya güvenip güvenmediğini ve bağlandığı DNS adı veya IP'nin sertifikayla eşleşip eşleşmediğini kontrol eder.
+- **TLS ve JOIN.** `tlsBaglantisiKur()` doğrulama tamamlanınca JOIN satırının gönderilmesine izin verir. `tlsSunucusuOlustur()` da yalnızca el sıkışmayı tamamlayan bağlantıları mesaj işleyicisine verir. Satır ayrıştırma ve mesaj yönlendirme aynı protokolü kullanır.
+- **Koruma sınırı.** TLS ağdaki aktarımı şifreler. Sunucu mesajı çözümleyip yönlendirdiği için bu aşamadaki kanal istemci ile sunucu arasındadır.

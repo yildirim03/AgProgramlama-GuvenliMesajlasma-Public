@@ -17,3 +17,10 @@ node_modules/
 # Derleme ve geçici dosyalar
 dist/
 coverage/
+
+# Yerel TLS sertifikaları ve özel anahtarlar
+/certs/
+*.key
+*.pem
+*.pfx
+*.p12
