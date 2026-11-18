@@ -1,5 +1,6 @@
 const {
-  demetiDogrula, gecerliAd, gecerliGrup, mesajKimligiMi, paketiDogrula, parmakIziMi,
+  demetiDogrula, gecerliAd, gecerliGrup, gecerliYeniGrupAdi, GRUP_ADI_HATASI,
+  mesajKimligiMi, paketiDogrula, parmakIziMi,
 } = require("../e2e/kriptografi");
 const { ALICI_SINIRI, cerceveYaz } = require("../e2e/tasima");
 
@@ -20,7 +21,8 @@ function sifreliSohbetOlustur(depo, oturumlar) {
       adlar = [hedef];
     } else if (tur === "yayin" && hedef === null) {
       adlar = [...oturumlar].filter(([uye, socket]) => uye !== ad && socket.e2eHazir).map(([uye]) => uye);
-    } else if (tur === "grup" && gecerliGrup(hedef)) {
+    } else if (tur === "grup") {
+      if (!gecerliGrup(hedef)) throw new Error(GRUP_ADI_HATASI);
       const grup = await depo.grupUyeleri(hedef);
       if (!grup) throw new Error("Böyle bir grup bulunamadı.");
       if (!grup.uyeler.includes(ad)) throw new Error("Bu grubun üyesi değilsin.");
@@ -84,8 +86,11 @@ function sifreliSohbetOlustur(depo, oturumlar) {
     }
     if (komut === "hedefler" && args.length === 2) return hedefleriBul(ad, ...args);
     if (komut === "gonder" && args.length === 4) return gonder(ad, ...args);
-    if (komut === "grup" && args.length === 2 && ["olustur", "katil", "ayril"].includes(args[0]) && gecerliGrup(args[1])) {
-      return depo.grupIsle(...args, ad);
+    if (komut === "grup" && args.length === 2 && ["olustur", "katil", "ayril"].includes(args[0])) {
+      const [islem, grup] = args;
+      const gecerli = islem === "olustur" ? gecerliYeniGrupAdi(grup) : gecerliGrup(grup);
+      if (!gecerli) throw new Error(GRUP_ADI_HATASI);
+      return depo.grupIsle(islem, grup, ad);
     }
     if (komut === "bekleyen" && args.length === 1 && typeof args[0] === "string" && /^(0|[1-9]\d{0,18})$/.test(args[0])
       && BigInt(args[0]) <= 9223372036854775807n) {

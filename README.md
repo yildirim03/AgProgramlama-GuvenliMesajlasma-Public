@@ -69,6 +69,8 @@ npm run client -- Ali
 2. `/anahtar` kendi parmak izini gösterir. Karşı tarafın kendi ekranından okuduğu izi telefon veya yüz yüze görüşme gibi ayrı bir kanaldan doğrula. `/anahtar Deniz` dizindeki adayı gösterir. Doğrulanan izi `/guven Deniz <64-haneli-iz>` ile kaydet. İki taraf da birbirini doğrular. Bilinmeyen veya değişen anahtar mesaj göndermeyi ve teslim onayını durdurur. Sunucu kaydedilmiş açık anahtarın oturum içinden değiştirilmesini reddeder.
 3. Şifrelenen sohbet metni en fazla 8192 UTF-8 baytıdır. Her gönderim en çok 32 alıcıya gider. Broadcast, anahtarını yayımlamış çevrimiçi hesaplara gider. Özel mesaj çevrimdışı hesaba da gidebilir, ancak alıcının açık anahtarını en az bir kez yayımlamış olması gerekir.
 
+Yeni grup adları boşluksuz ve en fazla 80 UTF-8 baytı olmalı. Harf veya rakamla başlayan adlarda harf, rakam, nokta, alt çizgi ve tire kullanılabilir. Eski boşluklu veya özel karakterli adları tüm grup komutlarında çift tırnakla belirt, örneğin `/grup-mesaj "Ağ Dersi" merhaba`. Ad içeride çift tırnak veya ters eğik çizgi taşıyorsa JSON kaçışlarını kullan.
+
 Grup üyeliği hesaba bağlıdır ve yeniden bağlanınca korunur. `/grup-uyeler ders` dizindeki alıcıları ve güven durumlarını gösterir. `/grup-ayril ders` üyeliği kaldırır. Eski üye listesiyle hazırlanmış yeni gönderim reddedilir. Yeni üyeye geçmiş zarflar açılmaz. Ayrılan üyenin önceden kendisine şifrelenmiş mesajları erişilebilir kalır.
 
 ### Çevrimdışı teslim ve tekrar

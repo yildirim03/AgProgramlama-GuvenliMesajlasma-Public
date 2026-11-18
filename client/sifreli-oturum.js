@@ -1,6 +1,6 @@
 const {
   demetOlustur, demetiDogrula, mesajiAc, mesajiSifrele, paketHashi,
-  parmakIziMi, mesajKimligiMi, MESAJ_BAYT_SINIRI,
+  parmakIziMi, mesajKimligiMi, MESAJ_BAYT_SINIRI, gecerliGrup, gecerliYeniGrupAdi, GRUP_ADI_HATASI,
 } = require("../e2e/kriptografi");
 const { cerceveYaz, cerceveOku, SAYFA_SINIRI } = require("../e2e/tasima");
 const { kullaniciAdiniDogrula } = require("../protocol");
@@ -51,6 +51,33 @@ const gorunurMetin = (metin) => metin.replace(/[\p{Cc}\p{Cf}]/gu, (harf) => "\\u
 function satirBicimle([, ad, , tur, grup], metin) {
   const onek = tur === "ozel" ? "[Özel] " : tur === "grup" ? `[${gorunurMetin(grup)}] ` : "";
   return `${onek}${ad}: ${gorunurMetin(metin)}`;
+}
+
+// Tüm grup komutları tek ad argümanı alır. Eski adlar JSON tırnaklarıyla ayrıştırılır.
+function grupKomutunuAyir(satir) {
+  const komut = /^\/grup-(olustur|katil|ayril|uyeler|mesaj)(?=\s|$)/u.exec(satir);
+  if (!komut) return null;
+
+  const islem = komut[1];
+  const girdi = satir.slice(komut[0].length).trimStart();
+  const adParcasi = /^(?:"(?:[^"\\]|\\.)*"|[^\s"]+)(?=\s|$)/u.exec(girdi)?.[0];
+  if (!adParcasi) throw new Error(GRUP_ADI_HATASI);
+  const tirnakli = adParcasi.startsWith('"');
+  let ad = adParcasi;
+  if (tirnakli) {
+    try {
+      ad = JSON.parse(adParcasi);
+    } catch {
+      throw new Error(GRUP_ADI_HATASI);
+    }
+  }
+
+  const metin = girdi.slice(adParcasi.length + 1);
+  const eskiAd = tirnakli && islem !== "olustur" && gecerliGrup(ad);
+  if ((!gecerliYeniGrupAdi(ad) && !eskiAd) || (islem !== "mesaj" && metin.trim())) {
+    throw new Error(GRUP_ADI_HATASI);
+  }
+  return { islem, ad, metin };
 }
 
 function sifreliOturumOlustur({ ad, kasa, iste, yaz, sunucuBildirimi = yaz }) {
@@ -207,15 +234,6 @@ function sifreliOturumOlustur({ ad, kasa, iste, yaz, sunucuBildirimi = yaz }) {
       await kasa.guncelle((durum) => { for (const kayit of durum.gelen) delete kayit.satir; });
       return;
     }
-    if (satir.startsWith("/grup-uyeler ")) {
-      const { demetler } = await iste("hedefler", "grup", satir.slice("/grup-uyeler ".length));
-      for (const demet of demetler) {
-        const kimlik = demetiDogrula(demet);
-        const pin = kasa.oku().guven.find(([hesap]) => hesap === kimlik.ad)?.[1];
-        yaz(`${kimlik.ad} → ${kimlik.parmakIzi} (${pin === kimlik.parmakIzi ? "doğrulandı" : pin ? "ANAHTAR DEĞİŞTİ" : "doğrulanmadı"})`);
-      }
-      return;
-    }
     if (satir === "/giden") {
       for (const { id, metin } of kasa.oku().giden) yaz(`${id} ${gorunurMetin(metin)}`);
       return;
@@ -227,16 +245,22 @@ function sifreliOturumOlustur({ ad, kasa, iste, yaz, sunucuBildirimi = yaz }) {
       await kasa.guncelle((durum) => { durum.giden = durum.giden.filter((giden) => giden.id !== id); });
       return;
     }
-    const grupIslemi = /^\/grup-(olustur|katil|ayril) (.+)$/u.exec(satir);
-    if (grupIslemi) {
-      const yanit = await iste("grup", grupIslemi[1], grupIslemi[2].trim());
+    const grupKomutu = grupKomutunuAyir(satir);
+    if (grupKomutu) {
+      const { islem, ad, metin } = grupKomutu;
+      if (islem === "mesaj") return sifreliGonder("grup", ad, metin);
+      if (islem === "uyeler") {
+        const { demetler } = await iste("hedefler", "grup", ad);
+        for (const demet of demetler) {
+          const kimlik = demetiDogrula(demet);
+          const pin = kasa.oku().guven.find(([hesap]) => hesap === kimlik.ad)?.[1];
+          yaz(`${kimlik.ad} → ${kimlik.parmakIzi} (${pin === kimlik.parmakIzi ? "doğrulandı" : pin ? "ANAHTAR DEĞİŞTİ" : "doğrulanmadı"})`);
+        }
+        return;
+      }
+      const yanit = await iste("grup", islem, ad);
       if (typeof yanit !== "string") throw new Error("Geçersiz grup bildirimi.");
       return sunucuBildirimi(yanit);
-    }
-    const grupMesaji = /^\/grup-mesaj (\S+) (.*)$/u.exec(satir);
-    if (satir.startsWith("/grup-mesaj")) {
-      if (!grupMesaji) throw new Error("Mesaj boş olamaz.");
-      return sifreliGonder("grup", grupMesaji[1], grupMesaji[2]);
     }
     if (satir.startsWith("@")) {
       const [, girdi, metin] = /^@(\S+) (.*)$/u.exec(satir) ?? [];

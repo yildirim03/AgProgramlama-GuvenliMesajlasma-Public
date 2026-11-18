@@ -10,8 +10,12 @@ const kodla = (veri) => Buffer.from(JSON.stringify(veri), "utf8");
 const b64 = (veri) => veri.toString("base64url");
 const acikAnahtar = (key) => b64(key.export({ type: "spki", format: "der" }));
 const gecerliAd = (ad) => typeof ad === "string" && kullaniciAdiniDogrula(ad) === ad;
+// Eski grup adları imzalı zarflarda ve mevcut üyeliklerde geçerli kalır.
 const gecerliGrup = (ad) => typeof ad === "string" && ad.length > 0 && ad.isWellFormed() && ad === ad.trim()
   && Buffer.byteLength(ad) <= 80 && !/[\p{Cc}\p{Cf}]/u.test(ad);
+const GRUP_ADI_HATASI =
+  "Grup adı en fazla 80 UTF-8 baytı olmalı, harf veya rakamla başlamalı ve yalnızca harf, rakam, nokta, alt çizgi veya tire içermeli.";
+const gecerliYeniGrupAdi = (ad) => gecerliGrup(ad) && /^[\p{L}\p{Nd}][\p{L}\p{M}\p{Nd}._-]*$/u.test(ad);
 const parmakIziMi = (deger) => typeof deger === "string" && /^[0-9a-f]{64}$/.test(deger);
 const mesajKimligiMi = (deger) => typeof deger === "string"
   && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(deger);
@@ -136,6 +140,6 @@ function mesajiAc(paket, kaynak, hedef, kimlik) {
 }
 
 module.exports = {
-  MESAJ_BAYT_SINIRI, sha256, gecerliAd, gecerliGrup, parmakIziMi, mesajKimligiMi,
+  MESAJ_BAYT_SINIRI, sha256, gecerliAd, gecerliGrup, gecerliYeniGrupAdi, GRUP_ADI_HATASI, parmakIziMi, mesajKimligiMi,
   kimlikOlustur, demetOlustur, demetiDogrula, paketiDogrula, paketHashi, mesajiSifrele, mesajiAc,
 };

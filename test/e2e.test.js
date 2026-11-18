@@ -4,7 +4,7 @@ const { tmpdir } = require("node:os");
 const { join } = require("node:path");
 const { test } = require("node:test");
 const {
-  kimlikOlustur, demetOlustur, demetiDogrula, mesajiSifrele, mesajiAc, paketHashi,
+  kimlikOlustur, demetOlustur, demetiDogrula, mesajiSifrele, mesajiAc, paketHashi, GRUP_ADI_HATASI,
 } = require("../e2e/kriptografi");
 const { kasayiAc } = require("../client/anahtar-kasasi");
 const { GIRIS_ONAYI } = require("../protocol");
@@ -220,4 +220,82 @@ test("Şifreli çerçeve 8192 baytlık sohbet metnini taşır", ayar, async (t) 
   const metin = "ş".repeat(4096);
   await ali.sohbet(metin);
   await deniz.oku("Ali: " + metin);
+});
+
+test("İstemci geçersiz grup adlarını tüm grup komutlarında reddeder", ayar, async (t) => {
+  const depo = bellekDeposuOlustur();
+  const { port } = await dinle(t, testSunucusu({ mesajDeposu: depo }));
+  const ali = await katil(t, port, "Ali");
+  const deniz = await katil(t, port, "Deniz");
+
+  for (const komut of [
+    "/grup-olustur Ağ Dersi",
+    '/grup-olustur "Ağ Dersi"',
+    "/grup-katil Ağ Dersi",
+    "/grup-ayril Ağ Dersi",
+    "/grup-uyeler Ağ Dersi",
+    "/grup-mesaj Ağ/Dersi selam",
+    '/grup-mesaj "Ağ Dersi selam',
+  ]) {
+    await ali.sohbet(komut);
+    await ali.oku(GRUP_ADI_HATASI);
+  }
+
+  const grup = "Ağ_Dersi-1.şube";
+  await ali.sohbet(`/grup-olustur ${grup}`);
+  await ali.oku(`${grup} grubu oluşturuldu.`);
+  await deniz.sohbet(`/grup-katil ${grup}`);
+  await deniz.oku(`${grup} grubuna katıldın.`);
+  await ali.sohbet(`/grup-uyeler ${grup}`);
+  await ali.oku(/^Deniz → /);
+  await ali.sohbet(`/grup-mesaj ${grup} geçerli mesaj`);
+  await deniz.oku(`[${grup}] Ali: geçerli mesaj`);
+  await deniz.sohbet(`/grup-ayril ${grup}`);
+  await deniz.oku(`${grup} grubundan ayrıldın.`);
+  assert.equal(depo.satirlar.size, 1);
+});
+
+test("Sunucu doğrudan grup oluşturma isteğinde boşluk ve bayt sınırını denetler", ayar, async (t) => {
+  const depo = bellekDeposuOlustur();
+  const { port } = await dinle(t, testSunucusu({ mesajDeposu: depo }));
+  const ali = await katil(t, port, "Ali");
+  const gecersizAdlar = ["Ağ Dersi", "Ağ\u00a0Dersi", "Ağ/Dersi", "ş".repeat(41)];
+  for (const ad of gecersizAdlar) {
+    await assert.rejects(ali.iste("grup", "olustur", ad), { message: GRUP_ADI_HATASI });
+    assert.equal(await depo.grupUyeleri(ad), null);
+  }
+  for (const islem of ["katil", "ayril"]) {
+    await assert.rejects(ali.iste("grup", islem, "Ağ\tDersi"), { message: GRUP_ADI_HATASI });
+  }
+  await assert.rejects(ali.iste("hedefler", "grup", "Ağ\tDersi"), { message: GRUP_ADI_HATASI });
+
+  const sinir = "ş".repeat(40);
+  assert.equal(await ali.iste("grup", "olustur", sinir), `${sinir} grubu oluşturuldu.`);
+});
+
+test("Var olan boşluklu grubun üyesi çevrimdışı şifreli mesajı alıp onaylayabilir", ayar, async (t) => {
+  const depo = bellekDeposuOlustur();
+  const { port } = await dinle(t, testSunucusu({ mesajDeposu: depo }));
+  const ali = await katil(t, port, "Ali");
+  let deniz = await katil(t, port, "Deniz");
+  const eskiAd = 'Ağ "Dersi"';
+  const arguman = JSON.stringify(eskiAd);
+  await depo.grupIsle("olustur", eskiAd, "Ali");
+  await deniz.sohbet(`/grup-katil ${arguman}`);
+  await deniz.oku(`${eskiAd} grubuna katıldın.`);
+  await ali.sohbet(`/grup-uyeler ${arguman}`);
+  await ali.oku(/^Deniz → /);
+  await cik(deniz);
+
+  await ali.sohbet(`/grup-mesaj ${arguman} çevrimdışı grup mesajı`);
+  const [kayit] = depo.satirlar.values();
+  assert.equal(kayit.paket.h[4], eskiAd);
+  assert.equal(kayit.teslim, false);
+
+  deniz = await katil(t, port, "Deniz");
+  await deniz.oku(`[${eskiAd}] Ali: çevrimdışı grup mesajı`);
+  assert.equal(kayit.teslim, true);
+  await deniz.sohbet(`/grup-ayril ${arguman}`);
+  await deniz.oku(`${eskiAd} grubundan ayrıldın.`);
+  assert.deepEqual((await depo.grupUyeleri(eskiAd)).uyeler, ["Ali"]);
 });
