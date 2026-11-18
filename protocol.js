@@ -3,6 +3,7 @@ const SUNUCU_SATIR_SINIRI = 16 * 1024;
 const PAROLA_EN_COK_BAYT = 1024;
 const TLS_BEKLEME_MS = 10_000;
 const KIMLIK_BEKLEME_MS = 90_000;
+const SOKET_YAZMA_SINIRI = 512 * 1024;
 const KAYIT_ONAYI = "REGISTER_OK";
 const GIRIS_ONAYI = "LOGIN_OK";
 const KIMLIK_HATASI = "AUTH_ERROR|";
@@ -43,6 +44,17 @@ function kimlikBilgileriniOku(veri) {
   if (!Array.isArray(alanlar) || alanlar.length !== 2) return null;
   const [ad, parola] = alanlar;
   return typeof ad === "string" && typeof parola === "string" ? [ad, parola] : null;
+}
+
+// Yavaş bir alıcı için bekleyen yazılara yeni satırın UTF-8 boyutunu da dahil eder.
+function soketeSatirYaz(socket, satir) {
+  if (socket.destroyed || socket.writableEnded) return false;
+  if (socket.writableLength + Buffer.byteLength(satir) + 1 > SOKET_YAZMA_SINIRI) {
+    socket.destroy();
+    return false;
+  }
+  socket.write(satir + "\n");
+  return true;
 }
 
 /**
@@ -111,5 +123,6 @@ module.exports = {
   kullaniciAdiniDogrula,
   kimlikKomutunuAyir,
   kimlikBilgileriniOku,
+  soketeSatirYaz,
   satirOkuyucu,
 };

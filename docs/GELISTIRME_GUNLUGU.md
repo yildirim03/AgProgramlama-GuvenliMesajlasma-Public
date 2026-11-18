@@ -221,3 +221,10 @@ TLS doğrulaması üzerinden kayıt ve parola ile giriş eklendi. Sohbet yalnız
 - **Değişiklikler** Yeni grup adları istemcide ve sunucuda doğrulanır. Mevcut boşluklu adlar çift tırnakla kullanılabilir, eski imzalı zarflar doğrulanmaya devam eder.
 - **Testler** `npm test` 47/47 geçti. PostgreSQL testleri bu görevde çalıştırılmadı.
 - **Açık işler** Bu düzeltmeden kalan iş yok.
+
+## 2026-11-18 · Son kod temizliği ve güvenlik incelemesi
+
+- **Dal** `main`
+- **Değişiklikler** TLS sunucusunun yanıtları ortak bayt sınırına alındı ve reddedilen bağlantıların kapanışı süreyle sınırlandırıldı. İstemci kasası AES-GCM alanlarının biçimini ve boyutunu doğruluyor. Yinelenen hata metni ve kullanılmayan test içe aktarımı temizlendi. Örnek bağlantı yerel adrese döndürüldü, README güncellendi.
+- **Testler** macOS'ta `npm test` 48/48, yalnız Unix soketinden erişilen geçici PostgreSQL 18.7 örneğinde `npm run test:db` 4/4 geçti. Test veritabanı `_test` son ekini taşıdı. `npm audit` bilinen bağımlılık açığı bildirmedi.
+- **Açık işler** Hesap bazlı deneme sınırı ve mesaj saklama kotası yok. Gruplara adını bilen oturum sahipleri katılabiliyor. İleri gizlilik yok. Kasa başına tek istemci kullanılmalı. Windows ve makineler arası bağlantı bu incelemede denenmedi.

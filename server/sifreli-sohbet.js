@@ -3,13 +3,10 @@ const {
   mesajKimligiMi, paketiDogrula, parmakIziMi,
 } = require("../e2e/kriptografi");
 const { ALICI_SINIRI, cerceveYaz } = require("../e2e/tasima");
+const { soketeSatirYaz } = require("../protocol");
 
 function yanitYaz(socket, yanit) {
-  if (!socket.destroyed && !socket.writableEnded && socket.writableLength < 512 * 1024) {
-    socket.write(cerceveYaz(yanit) + "\n");
-  } else {
-    socket.destroy();
-  }
+  if (!socket.destroyed && !socket.writableEnded) soketeSatirYaz(socket, cerceveYaz(yanit));
 }
 
 // Sunucu zarf imzalarını doğrular ve yönlendirir. Mesaj içeriğini açacak anahtarı yoktur.

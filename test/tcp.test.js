@@ -3,7 +3,6 @@ const { once } = require("node:events");
 const tls = require("node:tls");
 const { StringDecoder } = require("node:string_decoder");
 const { test } = require("node:test");
-const { istemciBaslat } = require("../client/client");
 const {
   ISTEMCI_SATIR_SINIRI,
   GIRIS_ONAYI,
@@ -11,6 +10,7 @@ const {
   KIMLIK_KAPANISI,
   GIRIS_GEREKLI,
   GECERSIZ_KIMLIK,
+  soketeSatirYaz,
   satirOkuyucu,
 } = require("../protocol");
 const {
@@ -22,6 +22,24 @@ const { cerceveOku, cerceveYaz } = require("../e2e/tasima");
 
 const testAyarlari = { timeout: 5000 };
 const terminalMenusu = "Kayıt için /kayit, giriş için /giris yaz.";
+
+test("Soket yazma sınırı sıradaki satırın UTF-8 baytlarını ve LF'yi sayar", () => {
+  const yazilanlar = [];
+  const socket = {
+    destroyed: false,
+    writableEnded: false,
+    writableLength: 512 * 1024 - 3,
+    write: (satir) => yazilanlar.push(satir),
+    destroy() { this.destroyed = true; },
+  };
+
+  assert.equal(soketeSatirYaz(socket, "ğ"), true);
+  assert.deepEqual(yazilanlar, ["ğ\n"]);
+  socket.writableLength++;
+  assert.equal(soketeSatirYaz(socket, "ğ"), false);
+  assert.equal(socket.destroyed, true);
+  assert.deepEqual(yazilanlar, ["ğ\n"]);
+});
 
 test("Satır okuyucu bölünmüş UTF-8 metnini ve LF/CRLF satırlarını ayırır", () => {
   const satirlar = [];

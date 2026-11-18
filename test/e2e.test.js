@@ -56,10 +56,25 @@ test("Kasa kalıcı ve parola korumalıdır, yanlış parola yeni anahtar yazmaz
   await kasa.kapat();
 
   const [dosya] = await fs.readdir(dizin);
-  const icerik = await fs.readFile(join(dizin, dosya), "utf8");
+  const kasaYolu = join(dizin, dosya);
+  const icerik = await fs.readFile(kasaYolu, "utf8");
   assert.doesNotMatch(icerik, /PRIVATE KEY|yerel gizli geçmiş|yerel taslak/);
   await assert.rejects(kasayiAc("Ali", "yanlış sentetik kasa parolası", dizin), /parolası yanlış/);
-  assert.equal(await fs.readFile(join(dizin, dosya), "utf8"), icerik);
+  assert.equal(await fs.readFile(kasaYolu, "utf8"), icerik);
+
+  const kasaVerisi = JSON.parse(icerik);
+  const bozukAlanlar = [
+    { salt: kasaVerisi.salt + "=" },
+    { nonce: Buffer.alloc(11).toString("base64url") },
+    { t: Buffer.alloc(15).toString("base64url") },
+  ];
+  for (const alan of bozukAlanlar) {
+    const bozuk = JSON.stringify({ ...kasaVerisi, ...alan });
+    await fs.writeFile(kasaYolu, bozuk);
+    await assert.rejects(kasayiAc("Ali", parola, dizin), /kasa.*biçimi geçersiz/);
+    assert.equal(await fs.readFile(kasaYolu, "utf8"), bozuk);
+  }
+  await fs.writeFile(kasaYolu, icerik);
 
   const yeniden = await kasayiAc("Ali", parola, dizin);
   assert.deepEqual(demetOlustur("Ali", yeniden.kimlik), ilk);

@@ -7,7 +7,20 @@ const { kimlikOlustur, sha256 } = require("../e2e/kriptografi");
 
 const scryptAsync = promisify(scrypt);
 const KASA_LIMITI = 32 * 1024 * 1024;
+const SALT_BAYT = 16;
+const NONCE_BAYT = 12;
+const ETIKET_BAYT = 16;
 const ayarlar = { N: 2 ** 16, r: 8, p: 2, maxmem: 96 * 1024 * 1024 };
+
+// Kasanın yazdığı kanonik base64url biçimini ve sabit kriptografik boyutları denetler.
+function kasaAlaniOku(deger, boyut) {
+  if (typeof deger !== "string" || !deger) throw new Error("Anahtar kasası biçimi geçersiz.");
+  const baytlar = Buffer.from(deger, "base64url");
+  if ((boyut !== undefined && baytlar.length !== boyut) || baytlar.toString("base64url") !== deger) {
+    throw new Error("Anahtar kasası biçimi geçersiz.");
+  }
+  return baytlar;
+}
 
 // Kasa parolası yereldir; sunucu oturumunun parolasından ayrı girilir.
 async function kasayiAc(ad, parola, dizin = process.env.CHAT_KEY_DIR || join(homedir(), ".bsm451-mesajlasma")) {
@@ -22,8 +35,11 @@ async function kasayiAc(ad, parola, dizin = process.env.CHAT_KEY_DIR || join(hom
   } catch (hata) {
     if (hata.code !== "ENOENT") throw new Error("Anahtar kasası okunamadı.");
   }
-  const salt = onceki ? Buffer.from(onceki.salt ?? "", "base64url") : randomBytes(16);
-  if (salt.length !== 16 || (onceki && onceki.v !== 1)) throw new Error("Anahtar kasası biçimi geçersiz.");
+  if (onceki !== undefined && onceki?.v !== 1) throw new Error("Anahtar kasası biçimi geçersiz.");
+  const salt = onceki ? kasaAlaniOku(onceki.salt, SALT_BAYT) : randomBytes(SALT_BAYT);
+  const nonce = onceki && kasaAlaniOku(onceki.nonce, NONCE_BAYT);
+  const etiket = onceki && kasaAlaniOku(onceki.t, ETIKET_BAYT);
+  const sifreli = onceki && kasaAlaniOku(onceki.c);
   const key = await scryptAsync(parola, salt, 32, ayarlar);
   const aad = Buffer.from("bsm451-kasa-v1:" + ad);
   let durum;
@@ -32,8 +48,8 @@ async function kasayiAc(ad, parola, dizin = process.env.CHAT_KEY_DIR || join(hom
 
   // Geçici dosyayı diske yazdıktan sonra tek adımda değiştirir.
   async function yaz(yeni, ilk = false) {
-    const nonce = randomBytes(12);
-    const cipher = createCipheriv("aes-256-gcm", key, nonce);
+    const nonce = randomBytes(NONCE_BAYT);
+    const cipher = createCipheriv("aes-256-gcm", key, nonce, { authTagLength: ETIKET_BAYT });
     cipher.setAAD(aad);
     const sifreli = Buffer.concat([cipher.update(JSON.stringify(yeni), "utf8"), cipher.final()]);
     const veri = JSON.stringify({
@@ -64,12 +80,17 @@ async function kasayiAc(ad, parola, dizin = process.env.CHAT_KEY_DIR || join(hom
 
   try {
     if (onceki) {
-      const decipher = createDecipheriv("aes-256-gcm", key, Buffer.from(onceki.nonce, "base64url"));
+      const decipher = createDecipheriv("aes-256-gcm", key, nonce, { authTagLength: ETIKET_BAYT });
       decipher.setAAD(aad);
-      decipher.setAuthTag(Buffer.from(onceki.t, "base64url"));
-      const metin = Buffer.concat([decipher.update(Buffer.from(onceki.c, "base64url")), decipher.final()]);
-      durum = JSON.parse(metin.toString("utf8"));
-      metin.fill(0);
+      decipher.setAuthTag(etiket);
+      const metin = decipher.update(sifreli);
+      try {
+        // GCM doğrulaması tamamlanana kadar açılan metni kullanma.
+        decipher.final();
+        durum = JSON.parse(metin.toString("utf8"));
+      } finally {
+        metin.fill(0);
+      }
       kimlik = {
         imza: createPrivateKey(durum.anahtarlar.imza),
         sifre: createPrivateKey(durum.anahtarlar.sifre),

@@ -1,4 +1,4 @@
-const { kullaniciAdiniDogrula } = require("../protocol");
+const { GECERSIZ_KIMLIK: GECERSIZ_KIMLIK_MESAJI, kullaniciAdiniDogrula } = require("../protocol");
 const { parolaHashle, parolaDogrula } = require("./parola");
 
 const GECERSIZ_GIRDI = Object.freeze({
@@ -14,7 +14,7 @@ const AD_KULLANIMDA = Object.freeze({
 const GECERSIZ_KIMLIK = Object.freeze({
   ok: false,
   kod: "GECERSIZ_KIMLIK",
-  mesaj: "Kullanıcı adı veya parola hatalı.",
+  mesaj: GECERSIZ_KIMLIK_MESAJI,
 });
 const SERVIS_HATASI = Object.freeze({
   ok: false,

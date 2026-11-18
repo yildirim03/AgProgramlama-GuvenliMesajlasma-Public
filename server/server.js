@@ -19,11 +19,13 @@ const {
   GECERSIZ_KIMLIK,
   kimlikKomutunuAyir,
   kimlikBilgileriniOku,
+  soketeSatirYaz,
   satirOkuyucu,
 } = require("../protocol");
 
 const BAGLANTI_DENEME_SINIRI = 5;
 const ESZAMANLI_KIMLIK_SINIRI = 4;
+const KAPANMA_SURESI_MS = 5_000;
 
 // baglanti işleyicisi yalnızca TLS el sıkışması tamamlanan soketleri alır.
 function tlsSunucusuOlustur(baglanti, { key, cert }) {
@@ -74,17 +76,20 @@ function sunucuOlustur({ key, cert, kullaniciServisi, mesajDeposu, kimlikSuresiM
       console.log(`${kullaniciAdi} bağlantıyı kapattı.`);
     }
 
-    // Bu sokete bir yanıt satırı yazar. LF, alıcıya mesajın bittiği yeri gösterir.
     function cevapYaz(mesaj) {
-      socket.write(mesaj + "\n");
+      return soketeSatirYaz(socket, mesaj);
     }
 
-    // mesaj son hata satırıdır. Bekleyen yazılar bitince soket kapanır.
+    // Son hata satırına süre tanır, yazıları tüketmeyen alıcıyı açık bırakmaz.
     // false, satır okuyucuya aynı veri parçasındaki sonraki komutları işlememesini söyler.
     function baglantiyiReddet(mesaj) {
       baglantiyiTemizle();
-      socket.end(mesaj + "\n");
-      socket.destroySoon();
+      if (cevapYaz(mesaj)) {
+        const sure = setTimeout(() => socket.destroy(), KAPANMA_SURESI_MS).unref();
+        socket.once("close", () => clearTimeout(sure));
+        socket.end();
+        socket.destroySoon();
+      }
       return false;
     }
 
@@ -161,7 +166,7 @@ function sunucuOlustur({ key, cert, kullaniciServisi, mesajDeposu, kimlikSuresiM
 
     // Sohbet satırlarını yalnızca doğrulanmış bir oturumla işler.
     function mesajiIsle(satir) {
-      if (kapaniyor) return false;
+      if (kapaniyor || socket.destroyed) return false;
 
       const mesaj = satir.trim();
       if (!mesaj) return;
@@ -183,7 +188,7 @@ function sunucuOlustur({ key, cert, kullaniciServisi, mesajDeposu, kimlikSuresiM
       }
       kuyrukBoyutu++;
       sohbetKuyrugu = sohbetKuyrugu.then(async () => {
-        if (!kapaniyor) await sifreliKomutuIsle(kullaniciAdi, socket, cerceve);
+        if (!kapaniyor && !socket.destroyed) await sifreliKomutuIsle(kullaniciAdi, socket, cerceve);
       }).catch(() => {
         if (!kapaniyor) baglantiyiReddet(KIMLIK_KAPANISI + "Şifreli bağlantıda hata oluştu.");
       }).finally(() => { kuyrukBoyutu--; });
