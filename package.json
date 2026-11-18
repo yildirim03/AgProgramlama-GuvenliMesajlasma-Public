@@ -6,9 +6,10 @@
   "directories": {
     "doc": "docs"
   },
-    "scripts": {
-  "start": "node server/server.js",
-  "client": "node client/client.js"
+  "scripts": {
+    "start": "node server/server.js",
+    "client": "node client/client.js",
+    "test": "node --test"
   },
   "repository": {
     "type": "git",
