@@ -9,7 +9,8 @@
   "scripts": {
     "start": "node server/server.js",
     "client": "node client/client.js",
-    "test": "node --test"
+    "test": "node --test",
+    "db:init": "node --env-file-if-exists=.env db/init.js"
   },
   "repository": {
     "type": "git",
@@ -21,5 +22,8 @@
   "bugs": {
     "url": "https://github.com/yildirim03/AgProgramlama-GuvenliMesajlasma/issues"
   },
-  "homepage": "https://github.com/yildirim03/AgProgramlama-GuvenliMesajlasma#readme"
+  "homepage": "https://github.com/yildirim03/AgProgramlama-GuvenliMesajlasma#readme",
+  "dependencies": {
+    "pg": "^8.23.1"
+  }
 }
