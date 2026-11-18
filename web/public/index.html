@@ -33,6 +33,8 @@
             <input id="kullanici" type="text" placeholder="Örn. Deniz" maxlength="64" autocapitalize="none" spellcheck="false" required>
             <label for="parola">Hesap parolası</label>
             <input id="parola" type="password" placeholder="Parolanı gir" maxlength="1024" required>
+            <label for="parola-tekrar" id="parola-tekrar-etiket" hidden>Hesap parolası tekrar</label>
+            <input id="parola-tekrar" type="password" maxlength="1024" disabled hidden>
             <button class="birincil" id="kimlik-onay" disabled>Giriş yap</button>
           </form>
         </div>
@@ -60,7 +62,9 @@
         <footer class="kenar-alt">
           <div class="ben"><span class="avatar" id="ben-avatar" aria-hidden="true"></span><div><strong id="ben-ad"></strong><span class="durum"><span class="durum-nokta"></span><span id="sohbet-durum">TLS bağlı</span></span></div></div>
           <div class="hesap-islemleri">
-            <button type="button" id="kendi-izim">Parmak izim</button><button type="button" id="cikis">Çıkış yap</button>
+            <button type="button" id="kendi-izim">Parmak izim</button>
+            <button type="button" id="kasa-parolasi-ac">Kasa parolası</button>
+            <button type="button" id="cikis">Çıkış yap</button>
           </div>
         </footer>
       </aside>
@@ -96,6 +100,26 @@
       </section>
     </section>
   </main>
+
+  <aside class="teslim oturum-uyarisi" id="oturum-uyarisi" aria-label="Oturum süresi" hidden>
+    <p role="status">Oturum yakında kapanacak.</p>
+    <button type="button" class="metin-dugme" id="oturumu-uzat">Oturumu açık tut</button>
+  </aside>
+
+  <dialog id="kasa-parolasi-pencere" aria-labelledby="kasa-parolasi-baslik">
+    <button type="button" class="kapat" aria-label="Pencereyi kapat">×</button>
+    <h2 id="kasa-parolasi-baslik">Kasa parolasını değiştir</h2>
+    <form id="kasa-parolasi-form" autocomplete="off">
+      <label for="kasa-eski-parola">Mevcut kasa parolası</label>
+      <input id="kasa-eski-parola" type="password" maxlength="1024" required>
+      <label for="kasa-yeni-parola">Yeni kasa parolası</label>
+      <input id="kasa-yeni-parola" type="password" maxlength="1024" placeholder="En az 15 karakter" required>
+      <label for="kasa-yeni-tekrar">Yeni kasa parolası tekrar</label>
+      <input id="kasa-yeni-tekrar" type="password" maxlength="1024" required>
+      <button class="birincil">Parolayı değiştir</button>
+    </form>
+    <p class="bildirim" id="kasa-parolasi-bildirim" role="status" hidden></p>
+  </dialog>
 
   <dialog id="kisi-pencere" aria-labelledby="kisi-baslik">
     <button type="button" class="kapat" aria-label="Pencereyi kapat">×</button>

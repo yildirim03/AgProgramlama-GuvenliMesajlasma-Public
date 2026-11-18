@@ -28,5 +28,6 @@ coverage/
 # Parola korumalı istemci kasası
 *.kasa
 *.kasa.*.tmp
+*.kasa.kilit/
 AGENTS.md
 docs/

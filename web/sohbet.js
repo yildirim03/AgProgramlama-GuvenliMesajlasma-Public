@@ -233,7 +233,7 @@ function webOturumuOlustur(ayarlar, kasaAc = kasayiAc) {
           if (oturum === gecerliOturum && !uyari) uyari = "Grup listesi alınamadı. Sohbet sunucusunun güncel sürümünü kontrol et.";
         });
         if (gecerliBaglanti !== baglanti || gecerliBaglanti.kapali) throw new Error("Sunucu bağlantısı kapandı.");
-        parolaIziniSil();
+        // Hesap parolasının geçici izi, kasa parolası değişirken ayrımı korur.
         durum = "sohbet";
       } catch (hata) {
         // Yayım başarısızsa yeniden kasa açılabilir. Hesap parolası karşılaştırması korunur.
@@ -244,6 +244,11 @@ function webOturumuOlustur(ayarlar, kasaAc = kasayiAc) {
         }
         throw hata;
       }
+    },
+    kasaParolasiniDegistir(eski, yeni) {
+      if (typeof yeni !== "string" || Buffer.byteLength(yeni) > 1024) throw new Error("Geçerli bir kasa parolası gir.");
+      if (karsilastirici.iz(yeni) === hesapIzi) throw new Error("Anahtar parolası hesap parolasından farklı olmalı.");
+      return kasa.parolaDegistir(eski, yeni);
     },
     durumOku() {
       if (durum !== "sohbet") return { durum, ad, uyari };

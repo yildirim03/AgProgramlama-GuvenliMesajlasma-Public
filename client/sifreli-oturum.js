@@ -178,6 +178,7 @@ function sifreliOturumOlustur({ ad, kasa, iste, yaz, sunucuBildirimi = yaz, uyar
     const onceki = kasa.oku().gelen.find((kayit) => kayit.id === id);
     if (onceki) {
       if (onceki.hash !== hash) throw new Error("Teslim edilen mesaj kimliği farklı içerikle tekrarlandı.");
+      await kasa.esitle?.();
     } else {
       const ad = paket.h[1];
       if (!anahtarlar.has(ad)) anahtarlar.set(ad, await anahtarBul(ad));

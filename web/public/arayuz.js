@@ -20,6 +20,10 @@ let islemNesli = 0;
 let islemde = false;
 let yenileniyor = false;
 let bagli = false;
+let sonEtkinlik = -Infinity;
+let etkinlikIstegi;
+
+const oturumAktifMi = () => Boolean(csrf) && ["kasa", "sohbet"].includes(gorunum.durum);
 
 function bildir(id, metin, hata = false) {
   const alan = bul(id);
@@ -58,6 +62,11 @@ function kimlikSekmesi(yeni) {
   bul("kimlik-onay").textContent = giris ? "Giriş yap" : "Kayıt ol";
   bul("parola").placeholder = giris ? "Parolanı gir" : "En az 10 karakter";
   bul("parola").value = "";
+  bul("parola-tekrar-etiket").hidden = giris;
+  const tekrar = bul("parola-tekrar");
+  tekrar.value = "";
+  tekrar.hidden = tekrar.disabled = giris;
+  tekrar.required = !giris;
   bildir("erisim-bildirim", "");
 }
 
@@ -216,9 +225,28 @@ function secimiTemizle() {
   mesajBasligiCiz();
 }
 
+function oturumUyarisiCiz() {
+  bul("oturum-uyarisi").hidden = !oturumAktifMi() || !(gorunum.kalanMs <= 120_000);
+}
+
+// Sadece kullanıcı etkileşimi POST gönderir. Okuma amaçlı iki saniyelik sorgu süreyi uzatmaz.
+function etkinlikBildir() {
+  if (etkinlikIstegi) return etkinlikIstegi;
+  const belirtec = csrf;
+  sonEtkinlik = performance.now();
+  etkinlikIstegi = api("etkinlik", {}).then(({ kalanMs }) => {
+    if (csrf === belirtec && oturumAktifMi()) {
+      gorunum.kalanMs = kalanMs;
+      oturumUyarisiCiz();
+    }
+  }).finally(() => { etkinlikIstegi = undefined; });
+  return etkinlikIstegi;
+}
+
 function durumuGoster(yeni) {
   const onceki = gorunum;
   gorunum = yeni;
+  oturumUyarisiCiz();
   const sohbet = yeni.durum === "sohbet";
   const kasa = yeni.durum === "kasa";
   bul("erisim").hidden = sohbet;
@@ -423,8 +451,14 @@ bul("giris-sec").addEventListener("click", () => { if (!islemde) kimlikSekmesi("
 bul("kayit-sec").addEventListener("click", () => { if (!islemde) kimlikSekmesi("kayit"); });
 formIsle("kimlik-form", "erisim-bildirim", async () => {
   const parola = bul("parola").value;
+  const parolaTekrar = bul("parola-tekrar").value;
   bul("parola").value = "";
-  const sonuc = await api(komut, { ad: bul("kullanici").value, parola });
+  bul("parola-tekrar").value = "";
+  if (komut === "kayit" && parola !== parolaTekrar) {
+    bul("parola").focus();
+    throw new Error("Hesap parolaları eşleşmiyor.");
+  }
+  const sonuc = await api(komut, { ad: bul("kullanici").value, parola, ...(komut === "kayit" && { parolaTekrar }) });
   durumuGoster(sonuc);
   if (komut === "kayit") {
     kimlikSekmesi("giris");
@@ -437,6 +471,29 @@ formIsle("kasa-form", "erisim-bildirim", async () => {
   bul("kasa-parolasi").value = "";
   durumuGoster(await api("kasa", { parola }));
   bul("yeni-sohbet").focus();
+});
+
+bul("kasa-parolasi-ac").addEventListener("click", () => {
+  if (islemde) return;
+  bildir("kasa-parolasi-bildirim", "");
+  bul("kasa-parolasi-pencere").showModal();
+  bul("kasa-eski-parola").focus();
+});
+bul("kasa-parolasi-pencere").addEventListener("close", () => bul("kasa-parolasi-form").reset());
+formIsle("kasa-parolasi-form", "kasa-parolasi-bildirim", async () => {
+  const eski = bul("kasa-eski-parola").value;
+  const yeni = bul("kasa-yeni-parola").value;
+  const tekrar = bul("kasa-yeni-tekrar").value;
+  bul("kasa-parolasi-form").reset();
+  if (yeni !== tekrar) throw new Error("Yeni kasa parolaları eşleşmiyor.");
+  const sonuc = await api("kasa-parolasi", { eski, yeni, tekrar });
+  durumuGoster(sonuc);
+  if (sonuc.esitlendi) {
+    bul("kasa-parolasi-pencere").close();
+    bildir("sohbet-bildirim", "Kasa parolası değiştirildi.");
+  } else {
+    bildir("kasa-parolasi-bildirim", "Yeni parola geçerli. Disk eşitlemesi doğrulanamadı. Yeniden açabildiğini kontrol edene kadar eski parolanı da koru.", true);
+  }
 });
 
 for (const id of ["cikis", "kasa-cikis"]) {
@@ -578,5 +635,15 @@ bul("yeniden-al").addEventListener("click", () => void isle(bul("yeniden-al"), "
 }));
 
 document.addEventListener("visibilitychange", () => void yenile());
+for (const olay of ["pointerdown", "keydown", "wheel"]) {
+  document.addEventListener(olay, (etkilesim) => {
+    if (etkilesim.isTrusted && !document.hidden && oturumAktifMi() && performance.now() - sonEtkinlik >= 30_000) {
+      void etkinlikBildir().catch(() => {});
+    }
+  }, { passive: true });
+}
+bul("oturumu-uzat").addEventListener("click", () => {
+  if (oturumAktifMi()) void etkinlikBildir().catch(() => void yenile());
+});
 void yenile();
 setInterval(() => void yenile(), 2000);

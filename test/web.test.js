@@ -54,12 +54,12 @@ async function gecerli(istemci, yol, veri) {
   return yanit.veri;
 }
 
-async function webHazirla(t, mesajDeposu = bellekDeposuOlustur()) {
+async function webHazirla(t, mesajDeposu = bellekDeposuOlustur(), ayarlar = {}) {
   const dizin = await fs.mkdtemp(join(tmpdir(), "bsm451-web-kasa-"));
   t.after(() => fs.rm(dizin, { recursive: true, force: true }));
   const sohbet = await dinle(t, testSunucusu({ mesajDeposu }));
   const kasaAc = (ad, parola) => kasayiAc(ad, parola, dizin);
-  const { port } = await dinle(t, webSunucusuOlustur({ tls: { host: "127.0.0.1", port: sohbet.port, ca: sertifika.cert }, kasaAc }));
+  const { port } = await dinle(t, webSunucusuOlustur({ tls: { host: "127.0.0.1", port: sohbet.port, ca: sertifika.cert }, kasaAc, ...ayarlar }));
   return { sohbetPortu: sohbet.port, port, kasaAc };
 }
 
@@ -140,7 +140,9 @@ test("Web arayüzü kayıt, kasa, karşılıklı doğrulama, şifreli geçmiş v
   const eskiCsrf = ali.csrf;
   const yanlis = await ali.git("/api/giris", { ad: "Ali", parola: "sentetik yanlış parola" });
   assert.match(yanlis.veri.hata, /Kullanıcı adı veya parola hatalı/);
-  assert.equal((await gecerli(defne, "/api/kayit", { ad: "Defne", parola: testParolasi })).durum, "giris");
+  const kayit = { ad: "Defne", parola: testParolasi };
+  assert.equal((await defne.git("/api/kayit", { ...kayit, parolaTekrar: "uyuşmayan sentetik parola" })).durum, 400);
+  assert.equal((await gecerli(defne, "/api/kayit", { ...kayit, parolaTekrar: testParolasi })).durum, "giris");
   assert.equal((await gecerli(ali, "/api/giris", { ad: "Ali", parola: testParolasi })).durum, "kasa");
   assert.notEqual(ali.cerez, eskiCerez);
   assert.notEqual(ali.csrf, eskiCsrf);
@@ -183,6 +185,71 @@ test("Web arayüzü kayıt, kasa, karşılıklı doğrulama, şifreli geçmiş v
   await gecerli(ali, "/api/giris", { ad: "Ali", parola: testParolasi });
   await gecerli(ali, "/api/kasa", { parola: testKasaParolasi });
   assert.equal((await gecerli(ali, "/api/gecmis?ad=Defne")).mesajlar.at(-1).metin, metin);
+});
+
+test("Web oturumu polling ile uzamaz, doğrulanmış kullanıcı etkinliği süreyi yeniler", { timeout: 10_000 }, async (t) => {
+  let simdi = 0;
+  const { port } = await webHazirla(t, undefined, { saat: () => simdi });
+  const ali = tarayici(port);
+  await gecerli(ali, "/api/oturum");
+  assert.equal((await ali.git("/api/etkinlik", {})).durum, 401);
+  await webGirisYap(ali, "Ali");
+  const dakika = 60_000;
+  simdi = 18 * dakika;
+  assert.equal((await gecerli(ali, "/api/durum")).kalanMs, 2 * dakika);
+  simdi += dakika;
+  await gecerli(ali, "/api/gecmis?ad=Deniz");
+  assert.equal((await gecerli(ali, "/api/oturum")).kalanMs, dakika);
+  assert.equal((await ali.git("/api/etkinlik", {}, { "x-csrf-token": null })).durum, 403);
+  assert.equal((await gecerli(ali, "/api/etkinlik", {})).kalanMs, 20 * dakika);
+  simdi += dakika;
+  assert.equal((await gecerli(ali, "/api/durum")).durum, "sohbet");
+  simdi += 19 * dakika - 2_000;
+  assert.equal((await gecerli(ali, "/api/durum")).kalanMs, 2_000);
+  simdi += 2_000;
+  assert.equal((await ali.git("/api/durum")).durum, 401);
+  assert.equal((await ali.git("/api/etkinlik", {})).durum, 401);
+});
+
+test("Aynı yerel kasayı iki web oturumu eşzamanlı açamaz", { timeout: 12_000 }, async (t) => {
+  const ilk = await webHazirla(t);
+  // Aynı sohbet sunucusu ikinci hesabı zaten reddeder. Bağımsız sunucu bu denetimi kasada sınar.
+  const ikinci = await webHazirla(t, undefined, { kasaAc: ilk.kasaAc });
+  const tarayicilar = [tarayici(ilk.port), tarayici(ikinci.port)];
+  for (const istemci of tarayicilar) {
+    await gecerli(istemci, "/api/oturum");
+    await gecerli(istemci, "/api/giris", { ad: "Ali", parola: testParolasi });
+  }
+  const ac = (istemci) => istemci.git("/api/kasa", { parola: testKasaParolasi });
+  const yanitlar = await Promise.all(tarayicilar.map(ac));
+  const sira = yanitlar.findIndex(({ durum }) => durum === 200);
+  assert.ok(sira !== -1);
+  const engellenen = 1 - sira;
+  assert.match(yanitlar[engellenen].veri.hata, /kasa.*kilitli/i);
+  await gecerli(tarayicilar[sira], "/api/cikis", {});
+  const ikinciAcilis = await ac(tarayicilar[engellenen]);
+  assert.equal(ikinciAcilis.durum, 200);
+  assert.equal(ikinciAcilis.veri.iz, yanitlar[sira].veri.iz);
+});
+
+test("Web kasa parolasını yalnız doğrulanmış oturumda değiştirir", { timeout: 12_000 }, async (t) => {
+  const { port } = await webHazirla(t);
+  const ali = tarayici(port);
+  const yeni = "Sentetik yeni web kasa parolası";
+  const istek = { eski: testKasaParolasi, yeni, tekrar: yeni };
+  await gecerli(ali, "/api/oturum");
+  assert.equal((await ali.git("/api/kasa-parolasi", istek)).durum, 401);
+  const { iz } = await webGirisYap(ali, "Ali");
+  assert.equal((await ali.git("/api/kasa-parolasi", istek, { "x-csrf-token": null })).durum, 403);
+  assert.equal((await ali.git("/api/kasa-parolasi", { ...istek, tekrar: "" })).durum, 400);
+  const ayni = await ali.git("/api/kasa-parolasi", { ...istek, yeni: testParolasi, tekrar: testParolasi });
+  assert.match(ayni.veri.hata, /hesap parolasından farklı/);
+  assert.equal((await gecerli(ali, "/api/kasa-parolasi", istek)).esitlendi, true);
+  await gecerli(ali, "/api/cikis", {});
+  await gecerli(ali, "/api/oturum");
+  await gecerli(ali, "/api/giris", { ad: "Ali", parola: testParolasi });
+  assert.match((await ali.git("/api/kasa", { parola: testKasaParolasi })).veri.hata, /parolası yanlış/);
+  assert.equal((await gecerli(ali, "/api/kasa", { parola: yeni })).iz, iz);
 });
 
 test("Web grup üyeliklerini sayfalar, üye listesini korur ve yetkisiz erişimi reddeder", { timeout: 15_000 }, async (t) => {

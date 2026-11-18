@@ -93,6 +93,7 @@ function basliklariYaz(yanit) {
 
 // Yalnız sabit dosyalar sunulur. Tarayıcı oturumu başına tek kimlik ve işlem kuyruğu vardır.
 function webSunucusuOlustur(ayarlar) {
+  const saat = ayarlar.saat ?? (() => performance.now());
   const dosyalar = new Map([
     ["/", ["index.html", "text/html"]],
     ["/stil.css", ["stil.css", "text/css"]],
@@ -106,7 +107,7 @@ function webSunucusuOlustur(ayarlar) {
   }
 
   function suresiDolanlariKapat() {
-    const simdi = performance.now();
+    const simdi = saat();
     for (const kayit of oturumlar.values()) if (kayit.sonIslem <= simdi - OTURUM_SURESI) void kaydiKapat(kayit);
   }
 
@@ -114,9 +115,14 @@ function webSunucusuOlustur(ayarlar) {
     oturumlar.delete(kayit.id);
     kayit.id = yeniToken();
     kayit.csrf = yeniToken();
-    kayit.sonIslem = performance.now();
+    kayit.sonIslem = saat();
     oturumlar.set(kayit.id, kayit);
     cerezYaz(yanit, kayit.id);
+  }
+
+  function durumOku(kayit) {
+    const kalanMs = Math.max(0, OTURUM_SURESI - (saat() - kayit.sonIslem));
+    return { ...kayit.istemci.durumOku(), kalanMs };
   }
 
   async function apiIsle(istek, yanit, url) {
@@ -135,7 +141,7 @@ function webSunucusuOlustur(ayarlar) {
         kayit = { istemci: webOturumuOlustur(ayarlar.tls, ayarlar.kasaAc), mesgul: false };
         oturumuYenile(yanit, kayit);
       }
-      return jsonYaz(yanit, 200, { csrf: kayit.csrf, ...kayit.istemci.durumOku() });
+      return jsonYaz(yanit, 200, { csrf: kayit.csrf, ...durumOku(kayit) });
     }
     if (!kayit) throw new IstekHatasi(401, "Web oturumu sona erdi.");
     const csrf = istek.headers["x-csrf-token"];
@@ -143,7 +149,7 @@ function webSunucusuOlustur(ayarlar) {
       throw new IstekHatasi(403, "İstek doğrulanamadı. Sayfayı yenile.");
     }
     const istemci = kayit.istemci;
-    if (yontem === "GET" && yol === "/api/durum") return jsonYaz(yanit, 200, istemci.durumOku());
+    if (yontem === "GET" && yol === "/api/durum") return jsonYaz(yanit, 200, durumOku(kayit));
     if (yontem === "GET" && yol === "/api/gecmis") {
       if (istemci.durum !== "sohbet") throw new IstekHatasi(401, "Önce anahtar kasasını aç.");
       const girdi = url.searchParams.get("once");
@@ -153,13 +159,22 @@ function webSunucusuOlustur(ayarlar) {
       return jsonYaz(yanit, 200, istemci.gecmis(tur, ad, girdi === null ? null : Number(girdi)));
     }
     if (yontem !== "POST") throw new IstekHatasi(404, "İşlem bulunamadı.");
+    if (yol === "/api/etkinlik") {
+      await jsonOku(istek);
+      if (oturumlar.get(id) !== kayit || !["kasa", "sohbet"].includes(istemci.durum)) {
+        throw new IstekHatasi(401, "Önce hesabına giriş yap.");
+      }
+      // Polling GET istekleri bu zamanı güncellemez. Etkinlik diğer işlemleri bekletmez.
+      kayit.sonIslem = saat();
+      return jsonYaz(yanit, 200, { kalanMs: OTURUM_SURESI });
+    }
     if (kayit.mesgul) throw new IstekHatasi(409, "Önceki işlemin bitmesini bekle.");
 
     kayit.mesgul = true;
     try {
       const veri = await jsonOku(istek);
       if (oturumlar.get(id) !== kayit) throw new IstekHatasi(401, "Web oturumu sona erdi.");
-      kayit.sonIslem = performance.now();
+      kayit.sonIslem = saat();
       let sonuc = {};
       if (yol === "/api/cikis") {
         await kaydiKapat(kayit);
@@ -168,6 +183,9 @@ function webSunucusuOlustur(ayarlar) {
       }
       if (yol === "/api/giris" || yol === "/api/kayit") {
         if (!["giris", "kesildi"].includes(istemci.durum)) throw new IstekHatasi(409, "Önce açık oturumdan çık.");
+        if (yol === "/api/kayit" && (typeof veri.parola !== "string" || veri.parola !== veri.parolaTekrar)) {
+          throw new IstekHatasi(400, "Hesap parolaları eşleşmiyor.");
+        }
         await istemci.kimlik(yol === "/api/giris" ? "LOGIN" : "REGISTER", veri.ad, veri.parola);
         if (oturumlar.get(id) !== kayit) throw new IstekHatasi(401, "Web oturumu sona erdi.");
         if (yol === "/api/giris") {
@@ -179,6 +197,9 @@ function webSunucusuOlustur(ayarlar) {
         await istemci.kasaAc(veri.parola);
       } else if (istemci.durum !== "sohbet") {
         throw new IstekHatasi(401, "Önce anahtar kasasını aç.");
+      } else if (yol === "/api/kasa-parolasi") {
+        if (typeof veri.yeni !== "string" || veri.yeni !== veri.tekrar) throw new IstekHatasi(400, "Yeni kasa parolaları eşleşmiyor.");
+        sonuc = await istemci.kasaParolasiniDegistir(veri.eski, veri.yeni);
       } else if (yol === "/api/anahtar") {
         sonuc = { anahtar: await istemci.anahtar(hedefOku(veri.ad)) };
       } else if (yol === "/api/guven") {
@@ -196,7 +217,7 @@ function webSunucusuOlustur(ayarlar) {
         throw new IstekHatasi(404, "İşlem bulunamadı.");
       }
       if (oturumlar.get(kayit.id) !== kayit) throw new IstekHatasi(401, "Web oturumu sona erdi.");
-      jsonYaz(yanit, 200, { ...sonuc, ...istemci.durumOku() });
+      jsonYaz(yanit, 200, { ...sonuc, ...durumOku(kayit) });
     } finally {
       kayit.mesgul = false;
     }

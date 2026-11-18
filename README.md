@@ -69,13 +69,19 @@ npm run client -- Ali
 
 ### Uçtan uca şifreleme ve ilk temas
 
-1. Girişten sonra gizli **anahtar parolası** isteminde hesap parolasından farklı, en az 15 karakterli yerel bir parola gir. İlk açılışta istemci Ed25519 imza ve X25519 şifreleme kimlikleri üretir. Kasa varsayılan olarak ev dizinindeki `.bsm451-mesajlasma` klasöründe bulunur. `CHAT_KEY_DIR` ile ayrı sunucular için farklı yerel profil dizinleri seçebilirsin. Bir kasayı aynı anda tek istemci kullanmalı. Kasa scrypt ve AES-256-GCM ile korunur.
+1. Girişten sonra gizli **anahtar parolası** isteminde hesap parolasından farklı, en az 15 karakterli yerel bir parola gir. İlk açılışta istemci Ed25519 imza ve X25519 şifreleme kimlikleri üretir. Kasa varsayılan olarak ev dizinindeki `.bsm451-mesajlasma` klasöründe bulunur. `CHAT_KEY_DIR` ile ayrı sunucular için farklı yerel profil dizinleri seçebilirsin. Kasa scrypt ve AES-256-GCM ile korunur.
 2. `/anahtar` kendi parmak izini gösterir. Karşı tarafın kendi ekranından okuduğu izi telefon veya yüz yüze görüşme gibi ayrı bir kanaldan doğrula. `/anahtar Deniz` dizindeki adayı gösterir. Doğrulanan izi `/guven Deniz <64-haneli-iz>` ile kaydet. İki taraf da birbirini doğrular. Bilinmeyen veya değişen anahtar mesaj göndermeyi ve teslim onayını durdurur. Sunucu kaydedilmiş açık anahtarın oturum içinden değiştirilmesini reddeder.
 3. Şifrelenen sohbet metni en fazla 8192 UTF-8 baytıdır. Her gönderim en çok 32 alıcıya gider. Broadcast, anahtarını yayımlamış çevrimiçi hesaplara gider. Özel mesaj çevrimdışı hesaba da gidebilir, ancak alıcının açık anahtarını en az bir kez yayımlamış olması gerekir.
 
 Yeni grup adları boşluksuz ve en fazla 80 UTF-8 baytı olmalı. Harf veya rakamla başlayan adlarda harf, rakam, nokta, alt çizgi ve tire kullanılabilir. Eski boşluklu veya özel karakterli adları tüm grup komutlarında çift tırnakla belirt, örneğin `/grup-mesaj "Ağ Dersi" merhaba`. Ad içeride çift tırnak veya ters eğik çizgi taşıyorsa JSON kaçışlarını kullan.
 
-Grup üyeliği hesaba bağlıdır ve yeniden bağlanınca korunur. `/grup-uyeler ders` dizindeki alıcıları ve güven durumlarını gösterir. `/grup-ayril ders` üyeliği kaldırır. Eski üye listesiyle hazırlanmış yeni gönderim reddedilir. Yeni üyeye geçmiş zarflar açılmaz. Ayrılan üyenin önceden kendisine şifrelenmiş mesajları erişilebilir kalır.
+Grup adını bilen herhangi bir oturum sahibi, davet veya yönetici onayı gerekmeksizin gruba katılabilir. Grup üyeliği hesaba bağlıdır ve yeniden bağlanınca korunur. `/grup-uyeler ders` dizindeki alıcıları ve güven durumlarını gösterir. `/grup-ayril ders` üyeliği kaldırır. Eski üye listesiyle hazırlanmış yeni gönderim reddedilir. Yeni üyeye geçmiş zarflar açılmaz. Ayrılan üyenin önceden kendisine şifrelenmiş mesajları erişilebilir kalır.
+
+### Anahtar kasası kilidi ve kurtarma
+
+Güncel web ve terminal istemcileri aynı yerel kasayı açmadan önce yanında boş bir `.kasa.kilit` klasörü oluşturur. Kilit diğer istemcinin dosyayı okumasını ve üzerine yazmasını engeller. Normal çıkış kilidi kaldırır. Aynı yerel kasayı kullanan istemcileri birlikte güncelle.
+
+Zorla kapanma sonrası kilit kaldıysa önce o kasayı kullanan terminal ve web köprüsü süreçlerinin tamamını kapat. Ardından kasa dizininde yalnız ilgili boş `<kimlik>.kasa.kilit` klasörünü kaldır ve kasayı yeniden aç. `<kimlik>.kasa` dosyası anahtarları ve geçmişi içerir. macOS'ta boş klasör için `rmdir`, Windows'ta Dosya Gezgini kullanılabilir.
 
 ### Çevrimdışı teslim ve tekrar
 
@@ -119,9 +125,11 @@ Giriş yaptıktan sonra kasa parolasını gir. **+** menüsünden birebir sohbet
 
 Sol menüde **Herkese mesaj**, açık anahtarını yayımlamış çevrimiçi hesaplara yayın yapar. Gönderim, güncel alıcı listesindeki her hesap için ayrı zarf oluşturur. Doğrulanmamış iz varsa gönderim durur. Grup üyeliği gönderim sırasında değişirse sunucu eski alıcı listesini reddeder.
 
-Sohbet geçmişi mevcut şifreli kasadan okunur. Web'den gönderilen yeni mesajlar da kasaya kaydedilir. Bekleyen grup ve birebir mesajları yeniden girişte kasa açılınca alınır. Gruptan ayrılınca grup web listesinden kalkar ve kasa kayıtları korunur. Eski kasa satırlarında `[Özel]` etiketi birebir olarak yorumlanır. Yeni kayıtlar aynı adlı grubu imzalı zarfın türüyle ayırır. Terminal ve web istemcisinde aynı hesabı ve kasayı eşzamanlı açma.
+Sohbet geçmişi mevcut şifreli kasadan okunur. Web'den gönderilen yeni mesajlar da kasaya kaydedilir. Bekleyen grup ve birebir mesajları yeniden girişte kasa açılınca alınır. Gruptan ayrılınca grup web listesinden kalkar ve kasa kayıtları korunur. Eski kasa satırlarında `[Özel]` etiketi birebir olarak yorumlanır. Yeni kayıtlar aynı adlı grubu imzalı zarfın türüyle ayırır.
 
-Tarayıcı, mesaj metnini ve kasa parolasını yalnızca bu cihazdaki `127.0.0.1` köprüsüne iletir. Köprü, sohbet sunucusunun sertifikasını TLS el sıkışmasında doğrular. Özel anahtarlar ve kasa parolası köprüden merkezi sunucuya gitmez. Oturum bilgisi köprü belleğindedir. Tarayıcıda oturum çerezi kullanılır ve hassas veriler tarayıcı depolamasına yazılmaz. İşlem yapılmayan oturum 20 dakika sonra kapanır. Köprüyü ağ üzerinden yayımlama.
+Web menüsündeki **Kasa parolası** seçeneği mevcut parolayı doğrular ve aynı kasayı yeni parolayla şifreler. Özel anahtarlar, doğrulanmış parmak izleri ve geçmiş korunur. Sonraki web veya terminal girişinde yeni kasa parolasını kullan.
+
+Tarayıcı, mesaj metnini ve kasa parolasını yalnızca bu cihazdaki `127.0.0.1` köprüsüne iletir. Köprü, sohbet sunucusunun sertifikasını TLS el sıkışmasında doğrular. Özel anahtarlar ve kasa parolası köprüden merkezi sunucuya gitmez. Oturum bilgisi köprü belleğindedir. Tarayıcıda oturum çerezi kullanılır ve hassas veriler tarayıcı depolamasına yazılmaz. Oturum 20 dakika kullanıcı etkinliği olmadan kapanır. Otomatik durum sorguları süreyi uzatmaz. Son iki dakikada **Oturumu açık tut** düğmesi görünür. Köprüyü ağ üzerinden yayımlama.
 
 ## Veritabanı kapsamı
 
