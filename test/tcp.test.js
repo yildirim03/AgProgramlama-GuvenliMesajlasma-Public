@@ -15,12 +15,23 @@ const {
 } = require("../protocol");
 const { sunucuOlustur } = require("../server/server");
 
+// Bu testlerde doğrudan TCP kullanarak satır protokolünü TLS'ten bağımsız sınarız.
+function testIstemcisiniBaslat(ad, ayarlar) {
+  return istemciBaslat(ad, {
+    ...ayarlar,
+    host: "localhost",
+    testIcinBaglantiKur: net.createConnection,
+  });
+}
+
 const testAyarlari = { timeout: 5000 };
 const onceJoin = "Önce JOIN işlemini tamamlamalısın.";
 
 // t test bağlamıdır. Verilen sunucuyu localhost'ta işletim sisteminin seçtiği boş portta açar.
 // Test sonunda açık soketleri kapatır ve sunucunun dinlemeyi bırakmasını bekler.
-async function dinle(t, sunucu = sunucuOlustur()) {
+async function dinle(t, sunucu = sunucuOlustur({
+  testIcinSunucuOlustur: (baglanti) => net.createServer(baglanti),
+})) {
   const soketler = new Set();
   sunucu.on("connection", (socket) => {
     soketler.add(socket);
@@ -245,7 +256,7 @@ test("İstemci JOIN onayından sonra gönderir, gelen satırları ayırır ve ka
   const oku = satirlariOku(cikis);
 
   const baglanti = once(sunucu, "connection");
-  const sonuc = istemciBaslat("Çağrı", { port, giris, cikis, hataCikisi });
+  const sonuc = testIstemcisiniBaslat("Çağrı", { port, giris, cikis, hataCikisi });
   const [socket] = await baglanti;
   const istemcidenOku = satirlariOku(socket);
   await istemcidenOku("JOIN|Çağrı");
@@ -274,7 +285,7 @@ test("İstemci reddedilen JOIN nedenini gösterir ve hata koduyla kapanır", tes
   const { port } = await dinle(t);
   await katil(t, port, "Ali");
   const hataCikisi = new PassThrough();
-  const sonuc = await istemciBaslat("Ali", {
+  const sonuc = await testIstemcisiniBaslat("Ali", {
     port,
     giris: new PassThrough(),
     cikis: new PassThrough(),
@@ -294,8 +305,8 @@ test("İstemci eksik kullanıcı adını ve bağlantı reddini anlaşılır bild
     hataCikisi: new PassThrough(),
   };
 
-  assert.equal(await istemciBaslat(undefined, akislar), 1);
+  assert.equal(await testIstemcisiniBaslat(undefined, akislar), 1);
   assert.match(akislar.hataCikisi.read().toString(), /npm run client/);
-  assert.equal(await istemciBaslat("Ali", akislar), 1);
+  assert.equal(await testIstemcisiniBaslat("Ali", akislar), 1);
   assert.match(akislar.hataCikisi.read().toString(), /Sunucuya bağlanılamadı/);
 });

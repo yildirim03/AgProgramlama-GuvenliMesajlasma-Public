@@ -1,4 +1,5 @@
-const net = require("node:net");
+const tls = require("node:tls");
+const { YEREL_ADRES, sohbetPortunuOku, tlsDosyasiOku } = require("../tls/ayar");
 const {
   ISTEMCI_SATIR_SINIRI,
   JOIN_BEKLEME_MS,
@@ -9,13 +10,29 @@ const {
   satirOkuyucu,
 } = require("../protocol");
 
-// Her sunucu için ayrı kullanıcı ve grup kayıtları oluşturur, dinlemeyi çağırana bırakır.
-function sunucuOlustur() {
+// baglanti işleyicisi yalnızca TLS el sıkışması tamamlanan soketleri alır.
+function tlsSunucusuOlustur(baglanti, { key, cert }) {
+  if (!key || !cert) throw new Error("TLS sertifikası ve özel anahtar gerekli.");
+
+  const sunucu = tls.createServer({
+    key,
+    cert,
+    minVersion: "TLSv1.2",
+    handshakeTimeout: 10_000,
+  }, baglanti);
+  sunucu.on("tlsClientError", (hata, socket) => {
+    console.error(`TLS el sıkışması başarısız (${hata.code ?? "TLS hatası"}).`);
+    socket.destroy();
+  });
+  return sunucu;
+}
+
+// Her sunucu kendi kullanıcı ve grup kayıtlarını tutar. Taşıma yalnız testlerde değiştirilebilir.
+function sunucuOlustur({ key, cert, testIcinSunucuOlustur = tlsSunucusuOlustur } = {}) {
   const kullanicilar = new Map();
   const gruplar = new Map();
 
-  // net.createServer, her yeni TCP bağlantısını ayrı bir soketle teslim eder.
-  return net.createServer((socket) => {
+  return testIcinSunucuOlustur((socket) => {
     console.log("Bir istemci bağlandı.");
 
     let kullaniciAdi = null;
@@ -158,7 +175,6 @@ function sunucuOlustur() {
       }
 
       // Broadcast, JOIN yapmış diğer kullanıcıların her birine ayrı bir TCP yazımı yapar.
-      console.log(`${kullaniciAdi}: ${mesaj}`);
       for (const istemci of kullanicilar.values()) {
         if (istemci !== socket) {
           istemci.write(`${kullaniciAdi}: ${mesaj}\n`);
@@ -178,22 +194,31 @@ function sunucuOlustur() {
     });
     socket.on("end", baglantiyiTemizle);
     socket.on("close", baglantiyiTemizle);
-  });
+  }, { key, cert });
 }
 
 if (require.main === module) {
-  const port = 3000;
-  const server = sunucuOlustur();
-  server.on("error", (hata) => {
-    const aciklama = hata.code === "EADDRINUSE"
-      ? `${port} portu zaten kullanımda.`
-      : hata.message;
-    console.error(`TCP sunucusu başlatılamadı: ${aciklama}`);
+  try {
+    const host = process.env.CHAT_BIND_HOST?.trim() || YEREL_ADRES;
+    const port = sohbetPortunuOku();
+    const sunucu = sunucuOlustur({
+      key: tlsDosyasiOku("TLS_KEY_FILE", "certs/server-key.pem"),
+      cert: tlsDosyasiOku("TLS_CERT_FILE", "certs/server-cert.pem"),
+    });
+    sunucu.on("error", (hata) => {
+      const aciklama = hata.code === "EADDRINUSE"
+        ? `${port} portu zaten kullanımda.`
+        : hata.message;
+      console.error(`TLS sunucusu başlatılamadı: ${aciklama}`);
+      process.exitCode = 1;
+    });
+    sunucu.listen({ port, host }, () => {
+      console.log(`TLS sunucusu ${host} adresinde, ${port} portunda çalışıyor.`);
+    });
+  } catch (hata) {
+    console.error(`TLS sunucusu başlatılamadı: ${hata.message}`);
     process.exitCode = 1;
-  });
-  server.listen(port, () => {
-    console.log(`TCP sunucusu ${port} portunda çalışıyor.`);
-  });
+  }
 }
 
 module.exports = { sunucuOlustur };
