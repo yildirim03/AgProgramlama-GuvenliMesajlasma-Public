@@ -1,0 +1,65 @@
+# Geliştirme Günlüğü
+
+Her önemli görev için yeni bir kayıt eklenir. Kayıtlar, yapılan değişiklikleri, doğrulanan sonuçları ve açık işleri bir sonraki geliştirmeye aktarır.
+
+## 2026-11-18 · TCP altyapısının tamamlanması
+
+**Git dalı** `feature/tcp-iyilestirmeler`. Pull Request #1, `main` dalına birleştirildi (`4c08e89`).
+
+### Değişen dosyalar ve eklenen fonksiyonlar
+
+- `server/server.js` dosyasında `sunucuOlustur()` TCP sunucusunu oluşturur. `mesajiIsle()` JOIN isteğini değerlendirir ve mesajları yönlendirir. `baglantiyiTemizle()` kapanan soketin kullanıcı kaydını ve grup üyeliklerini kaldırır, boş grupları siler.
+- `client/client.js` dosyasındaki `istemciBaslat()`, sunucuya bağlanır, JOIN onayını bekler, terminal girdisini gönderir ve bağlantı hatalarını bildirir.
+- `protocol.js` dosyasında `kullaniciAdiniDogrula()` kullanıcı adını denetler ve Unicode NFC biçimine getirir. `satirOkuyucu()` parçalı veya birleşik TCP verisini tam satırlara ayırır ve bayt sınırını uygular.
+- `test/tcp.test.js` dosyasında satır ayrıştırma ve gerçek TCP bağlantıları için 13 otomatik test eklendi. `dinle()` test sunucusunu boş bir yerel portta açar, `baglan()` TCP bağlantısı kurar, `katil()` JOIN onayını bekler.
+- `package.json` dosyasında `npm test` komutu `node --test` olarak tanımlandı. `AGENTS.md` dosyasına Türkçe kod yorumları için proje kuralları eklendi.
+
+### Test sonuçları
+
+- `npm test`, macOS üzerinde Node.js v25.9.0 ile çalıştırıldı. **13 başarılı, 0 başarısız.** Kapsamda JOIN öncesi engelleme, geçersiz ve çakışan adlar, broadcast, özel ve grup mesajları, UTF-8 ve LF/CRLF, satır boyutu sınırı, bağlantı kopuşu ve temizlik var.
+- TCP görevi sırasında iki komut satırı istemcisiyle mesajlaşma, port çakışması ve JOIN zaman aşımı ayrı bir uçtan uca çalıştırmada doğrulandı. Port çakışması ve JOIN zaman aşımı otomatik test paketine dahil değil.
+
+### Açık işler ve sıradaki adımlar
+
+- Bu doğrulamalarda açık bir hata saptanmadı. Windows satır sonu olan CRLF test edildi. Windows üzerinde doğrudan çalıştırma ve uçtan uca doğrulama bekliyor.
+- JOIN zaman aşımı ve sunucu portu çakışması için otomatik testler eklenebilir.
+- Şifreleme, veritabanı ve grafik arayüz henüz geliştirilmedi.
+
+### ChatGPT'ye Aktarılacak Geliştirme Özeti
+
+TCP altyapısı `feature/tcp-iyilestirmeler` dalından PR #1 ile `main` dalına alındı. İstemci JOIN onayından sonra mesaj gönderiyor. Sunucu satırları ayırıyor, mesajları yönlendiriyor ve kapanan bağlantıları temizliyor. macOS’ta 13 otomatik test geçti. Windows üzerinde doğrudan doğrulama ve iki otomatik hata senaryosu açık.
+
+### Hocam sorarsa nasıl açıklarım?
+
+- **TCP ve tamponlama.** `node:net` her bağlantı için bir soket sağlar. TCP bir bayt akışı taşır. `satirOkuyucu()` tamamlanmamış satırı tamponda saklar, satır sonu geldiğinde mesajı teslim eder. Bir veri parçasında birden çok satır varsa onları sırayla işler.
+- **JOIN ve yönlendirme.** `mesajiIsle()` önce kullanıcı adını bir soketle eşleştirir. Broadcast mesajını katılan diğer soketlere ayrı ayrı yazar. Özel mesajı hedef sokete, grup mesajını ise üyelik kontrolünden sonra diğer grup üyelerine iletir.
+- **Hata ve kapanış.** Soket hata verdiğinde veya kapandığında `baglantiyiTemizle()` kullanıcı adını serbest bırakır ve eski üyelikleri kaldırır. Böylece kullanıcı aynı adla yeniden katılabilir.
+- **Otomatik test.** `node:test` senaryoları çalıştırır, `node:assert/strict` alınan yanıtları beklenen değerlerle karşılaştırır. Entegrasyon testleri localhost üzerinde gerçek TCP soketleri kullanır.
+
+## 2026-11-18 · Kalıcı geliştirme günlüğünün eklenmesi
+
+**Git dalı** `docs/gelistirme-gunlugu`.
+
+### Değişen dosyalar ve eklenen fonksiyonlar
+
+- `AGENTS.md` dosyasına Türkçe günlük kaydı ve görev sonu raporu için kalıcı proje kuralları eklendi.
+- `docs/GELISTIRME_GUNLUGU.md` oluşturuldu. Birleştirilen TCP çalışması ilk kayıt olarak belgelendi.
+- Yeni uygulama fonksiyonu ve otomatik test senaryosu yok.
+
+### Test sonuçları
+
+- `npm test` macOS üzerinde Node.js v25.9.0 ile tekrar çalıştırıldı. **13 başarılı, 0 başarısız.**
+- Dokümantasyonda kayıt sırası, zorunlu başlıklar ve mevcut Türkçe yorum kurallarının korunduğu kontrol edildi.
+
+### Açık işler ve sıradaki adımlar
+
+- Bu dokümantasyon görevi tamamlandı. İlk kayıttaki Windows doğrulaması ve otomatik test eksikleri açık.
+- Bir sonraki önemli görevden sonra tarih, dal, değişiklikler, test ve açık iş bilgileriyle yeni kayıt ekle.
+
+### ChatGPT'ye Aktarılacak Geliştirme Özeti
+
+`docs/gelistirme-gunlugu` dalında görev kapanışı kuralları ve geliştirme günlüğü eklendi. Günlük, PR #1 ile birleştirilen TCP altyapısını ve bilinen doğrulama eksiklerini belgeliyor. Mevcut 13 test tekrar geçti.
+
+### Hocam sorarsa nasıl açıklarım?
+
+`AGENTS.md` her görevde hangi bilgilerin kaydedileceğini tarif eder. Geliştirme günlüğü, değişiklikleri ve test sonuçlarını görev bazında saklar. Git dalını kaydetmek, bir çalışmanın hangi kod sürümünde yapıldığını bulmayı kolaylaştırır.
