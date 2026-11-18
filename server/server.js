@@ -24,10 +24,23 @@ const server = net.createServer((socket) => {
 
     // Kullanıcı sisteme katılıyor
     if (mesaj.startsWith("JOIN|")) {
-      socket.kullaniciAdi = mesaj.slice(5).trim();
-      console.log(`${socket.kullaniciAdi} sisteme katıldı.`);
-      continue;
-    }
+  const ad = mesaj.slice(5).trim();
+
+  const isimKullaniliyor = clients.some(
+    (client) => client !== socket && client.kullaniciAdi === ad
+  );
+
+  if (!ad || socket.kullaniciAdi !== null || isimKullaniliyor) {
+    socket.write("Kullanıcı adı geçersiz veya kullanımda.\n");
+    socket.end();
+    continue;
+  }
+
+  socket.kullaniciAdi = ad;
+
+  console.log(`${ad} sisteme katıldı.`);
+  continue;
+}
 
     // Grup oluşturma
 if (mesaj.startsWith("/grup-olustur ")) {
@@ -123,14 +136,25 @@ if (mesaj.startsWith("/grup-mesaj ")) {
 });
 
   socket.on("close", () => {
-    const index = clients.indexOf(socket);
+  // Client listesinden çıkar
+  const index = clients.indexOf(socket);
 
-    if (index !== -1) {
-      clients.splice(index, 1);
+  if (index !== -1) {
+    clients.splice(index, 1);
+  }
+
+  // Kullanıcıyı üye olduğu gruplardan çıkar
+  gruplar.forEach((uyeler, grupAdi) => {
+    uyeler.delete(socket);
+
+    // Grup boş kaldıysa grubu sil
+    if (uyeler.size === 0) {
+      gruplar.delete(grupAdi);
     }
-
-    console.log("Bir istemci ayrıldı.");
   });
+
+  console.log(`${socket.kullaniciAdi} bağlantıyı kapattı.`);
+});
 });
 
 server.listen(3000, () => {
