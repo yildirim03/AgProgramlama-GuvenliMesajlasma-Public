@@ -1,6 +1,6 @@
 const { randomUUID } = require("node:crypto");
 const { paketHashi } = require("../e2e/kriptografi");
-const { ALICI_SINIRI, SAYFA_SINIRI } = require("../e2e/tasima");
+const { ALICI_SINIRI, SAYFA_SINIRI, GRUP_SAYFA_SINIRI } = require("../e2e/tasima");
 
 // Grup üyeliği ve mesaj ekleme aynı grup satırını kilitler.
 async function islemYap(havuz, calistir) {
@@ -63,6 +63,16 @@ function mesajDeposuOlustur(havuz) {
          JOIN public.users u ON u.id = m.user_id WHERE g.name = $1`, [grup],
       );
       return rows.length ? { surum: rows[0].revision, uyeler: rows.map((r) => r.username) } : null;
+    },
+
+    // Yalnız hesabın üyeliklerini döndürür. Sabit sıralama sayfa sınırında kaydı korur.
+    async gruplariBul(ad, onceki) {
+      const { rows } = await havuz.query(
+        `SELECT m.group_name FROM public.chat_group_members m JOIN public.users u ON u.id = m.user_id
+         WHERE u.username = $1 AND ($2::text IS NULL OR m.group_name COLLATE "C" > $2::text COLLATE "C")
+         ORDER BY m.group_name COLLATE "C" LIMIT $3`, [ad, onceki, GRUP_SAYFA_SINIRI],
+      );
+      return rows.map(({ group_name }) => group_name);
     },
 
     async grupIsle(islem, grup, ad) {

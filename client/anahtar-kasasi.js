@@ -1,4 +1,4 @@
-const { createCipheriv, createDecipheriv, createPrivateKey, randomBytes, randomUUID, scrypt } = require("node:crypto");
+const { createCipheriv, createDecipheriv, createPrivateKey, randomBytes, randomUUID, scrypt, timingSafeEqual } = require("node:crypto");
 const fs = require("node:fs/promises");
 const { homedir } = require("node:os");
 const { join } = require("node:path");
@@ -22,12 +22,45 @@ function kasaAlaniOku(deger, boyut) {
   return baytlar;
 }
 
-// Kasa parolası yereldir; sunucu oturumunun parolasından ayrı girilir.
-async function kasayiAc(ad, parola, dizin = process.env.CHAT_KEY_DIR || join(homedir(), ".bsm451-mesajlasma")) {
+function parolayiDogrula(parola) {
   if (typeof parola !== "string" || !parola.isWellFormed() || [...parola].length < 15
     || Buffer.byteLength(parola) > 1024) throw new Error("Anahtar parolası 15 karakter ile 1024 UTF-8 baytı arasında olmalı.");
+}
+
+// mkdir aynı yerel dosya sistemindeki süreçler arasında atomiktir. Kilit süreye göre düşürülmez.
+async function kasayiKilitle(dosya) {
+  const kilit = dosya + ".kilit";
+  try {
+    await fs.mkdir(kilit, { mode: 0o700 });
+  } catch (hata) {
+    if (hata.code === "EEXIST") throw new Error("Anahtar kasası kilitli. Diğer istemciyi kapat veya README'deki kilit kurtarma adımını izle.");
+    throw hata;
+  }
+  return async () => {
+    try {
+      await fs.rmdir(kilit);
+    } catch (hata) {
+      if (hata.code !== "ENOENT") console.warn("Anahtar kasası kilidi kaldırılamadı. README'deki kilit kurtarma adımını izle.");
+    }
+  };
+}
+
+// ad hesabı, dizin yerel kasa profilini belirtir. Kilit, dosya okunmadan önce alınır.
+async function kasayiAc(ad, parola, dizin = process.env.CHAT_KEY_DIR || join(homedir(), ".bsm451-mesajlasma")) {
+  parolayiDogrula(parola);
   await fs.mkdir(dizin, { recursive: true, mode: 0o700 });
-  const dosya = join(dizin, sha256(ad) + ".kasa");
+  const gercekDizin = await fs.realpath(dizin);
+  const dosya = join(gercekDizin, sha256(ad) + ".kasa");
+  const kilidiBirak = await kasayiKilitle(dosya);
+  try {
+    return await kilitliKasayiAc(ad, parola, gercekDizin, dosya, kilidiBirak);
+  } catch (hata) {
+    await kilidiBirak();
+    throw hata;
+  }
+}
+
+async function kilitliKasayiAc(ad, parola, dizin, dosya, kilidiBirak) {
   let onceki;
   try {
     if ((await fs.stat(dosya)).size > KASA_LIMITI) throw new Error("Anahtar kasası boyut sınırını aştı.");
@@ -36,24 +69,35 @@ async function kasayiAc(ad, parola, dizin = process.env.CHAT_KEY_DIR || join(hom
     if (hata.code !== "ENOENT") throw new Error("Anahtar kasası okunamadı.");
   }
   if (onceki !== undefined && onceki?.v !== 1) throw new Error("Anahtar kasası biçimi geçersiz.");
-  const salt = onceki ? kasaAlaniOku(onceki.salt, SALT_BAYT) : randomBytes(SALT_BAYT);
+  let salt = onceki ? kasaAlaniOku(onceki.salt, SALT_BAYT) : randomBytes(SALT_BAYT);
   const nonce = onceki && kasaAlaniOku(onceki.nonce, NONCE_BAYT);
   const etiket = onceki && kasaAlaniOku(onceki.t, ETIKET_BAYT);
   const sifreli = onceki && kasaAlaniOku(onceki.c);
-  const key = await scryptAsync(parola, salt, 32, ayarlar);
+  let key = await scryptAsync(parola, salt, 32, ayarlar);
   const aad = Buffer.from("bsm451-kasa-v1:" + ad);
   let durum;
   let kimlik;
   let bekleyen = Promise.resolve();
+  let kapanis;
+  let esitlemeGerekli = false;
 
-  // Geçici dosyayı diske yazdıktan sonra tek adımda değiştirir.
-  async function yaz(yeni, ilk = false) {
+  async function diziniEsitle() {
+    if (!esitlemeGerekli) return;
+    if (process.platform !== "win32") {
+      const klasor = await fs.open(dizin, "r");
+      try { await klasor.sync(); } finally { await klasor.close(); }
+    }
+    esitlemeGerekli = false;
+  }
+
+  // Geçici dosyayı aynı dizinde eşitler ve atomik değiştirir. Sonraki dizin eşitlemesi ayrı bir adımdır.
+  async function yaz(yeni, anahtar, yazmaSalt, ilk = false) {
     const nonce = randomBytes(NONCE_BAYT);
-    const cipher = createCipheriv("aes-256-gcm", key, nonce, { authTagLength: ETIKET_BAYT });
+    const cipher = createCipheriv("aes-256-gcm", anahtar, nonce, { authTagLength: ETIKET_BAYT });
     cipher.setAAD(aad);
     const sifreli = Buffer.concat([cipher.update(JSON.stringify(yeni), "utf8"), cipher.final()]);
     const veri = JSON.stringify({
-      v: 1, salt: salt.toString("base64url"), nonce: nonce.toString("base64url"),
+      v: 1, salt: yazmaSalt.toString("base64url"), nonce: nonce.toString("base64url"),
       t: cipher.getAuthTag().toString("base64url"), c: sifreli.toString("base64url"),
     });
     if (Buffer.byteLength(veri) > KASA_LIMITI) throw new Error("Anahtar kasası dolu. Yeni kayıt kaydedilemedi.");
@@ -68,13 +112,9 @@ async function kasayiAc(ad, parola, dizin = process.env.CHAT_KEY_DIR || join(hom
       }
       if (ilk) await fs.link(gecici, dosya);
       else await fs.rename(gecici, dosya);
-
-      if (process.platform !== "win32") {
-        const klasor = await fs.open(dizin, "r");
-        try { await klasor.sync(); } finally { await klasor.close(); }
-      }
+      esitlemeGerekli = true;
     } finally {
-      await fs.rm(gecici, { force: true });
+      await fs.rm(gecici, { force: true }).catch(() => console.warn("Geçici şifreli kasa kopyası kaldırılamadı."));
     }
   }
 
@@ -104,29 +144,72 @@ async function kasayiAc(ad, parola, dizin = process.env.CHAT_KEY_DIR || join(hom
         anahtarlar: Object.fromEntries(Object.entries(kimlik).map(([tur, k]) => [tur, k.export({ type: "pkcs8", format: "pem" })])),
         guven: [], gelen: [], giden: [],
       };
-      await yaz(durum, true);
+      await yaz(durum, key, salt, true);
     }
+    // Önceki işlem zorla kapandıysa görünür dosya adını teslimden önce diske eşitle.
+    esitlemeGerekli = true;
+    await diziniEsitle();
   } catch {
     key.fill(0);
     throw new Error(onceki ? "Anahtar parolası yanlış veya kasa bozuk." : "Anahtar kasası oluşturulamadı.");
   }
 
+  function sirala(islem) {
+    if (kapanis) return Promise.reject(new Error("Anahtar kasası kapalı."));
+    const sonuc = bekleyen.then(islem);
+    bekleyen = sonuc.catch(() => {});
+    return sonuc;
+  }
+
   return {
     kimlik,
     oku: () => durum,
+    esitle: () => sirala(diziniEsitle),
     guncelle(islem) {
-      const sonuc = bekleyen.then(async () => {
+      return sirala(async () => {
         const yeni = structuredClone(durum);
         islem(yeni);
-        await yaz(yeni);
+        await yaz(yeni, key, salt);
         durum = yeni;
+        await diziniEsitle();
       });
-      bekleyen = sonuc.catch(() => {});
-      return sonuc;
     },
-    async kapat() {
-      await bekleyen;
-      key.fill(0);
+    // Aynı kasa gövdesini yeni salt ve anahtarla yazar. Dosya değişmeden eski anahtar korunur.
+    parolaDegistir(eskiParola, yeniParola) {
+      return sirala(async () => {
+        parolayiDogrula(eskiParola);
+        parolayiDogrula(yeniParola);
+        const aday = await scryptAsync(eskiParola, salt, 32, ayarlar);
+        const dogru = timingSafeEqual(aday, key);
+        aday.fill(0);
+        if (!dogru) throw new Error("Mevcut kasa parolası yanlış.");
+        if (eskiParola === yeniParola) throw new Error("Yeni kasa parolası eskisinden farklı olmalı.");
+        const yeniSalt = randomBytes(SALT_BAYT);
+        const yeniKey = await scryptAsync(yeniParola, yeniSalt, 32, ayarlar);
+        try {
+          await yaz(durum, yeniKey, yeniSalt);
+        } catch (hata) {
+          yeniKey.fill(0);
+          throw hata;
+        }
+        key.fill(0);
+        key = yeniKey;
+        salt = yeniSalt;
+        try {
+          await diziniEsitle();
+          return { esitlendi: true };
+        } catch {
+          return { esitlendi: false };
+        }
+      });
+    },
+    kapat() {
+      kapanis ??= bekleyen.then(async () => {
+        key.fill(0);
+        await diziniEsitle().catch(() => console.warn("Kasa kapanırken disk eşitlemesi doğrulanamadı."));
+        await kilidiBirak();
+      });
+      return kapanis;
     },
   };
 }

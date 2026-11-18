@@ -1,6 +1,6 @@
 const { randomUUID } = require("node:crypto");
 const { paketHashi } = require("../e2e/kriptografi");
-const { SAYFA_SINIRI } = require("../e2e/tasima");
+const { SAYFA_SINIRI, GRUP_SAYFA_SINIRI } = require("../e2e/tasima");
 
 // Ağ testlerinde PostgreSQL yerine aynı depolama sözleşmesini bellekte uygular.
 function bellekDeposuOlustur() {
@@ -20,6 +20,12 @@ function bellekDeposuOlustur() {
     async grupUyeleri(grup) {
       const kayit = gruplar.get(grup);
       return kayit ? { surum: kayit.surum, uyeler: [...kayit.uyeler] } : null;
+    },
+    async gruplariBul(ad, onceki) {
+      const karsilastir = (a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b));
+      return [...gruplar].filter(([grup, kayit]) => kayit.uyeler.has(ad)
+        && (onceki === null || karsilastir(grup, onceki) > 0))
+        .map(([grup]) => grup).sort(karsilastir).slice(0, GRUP_SAYFA_SINIRI);
     },
     async grupIsle(islem, grup, ad) {
       let kayit = gruplar.get(grup);

@@ -1,16 +1,13 @@
-const { createHmac, randomBytes } = require("node:crypto");
-const { isIP } = require("node:net");
-const tls = require("node:tls");
 const readline = require("node:readline");
 const { PassThrough } = require("node:stream");
 const { kasayiAc } = require("./anahtar-kasasi");
+const { tlsBaglantisiKur, kimlikSatiriYaz, parolaKarsilastiriciOlustur } = require("./baglanti");
 const { protokolOlustur, sifreliOturumOlustur } = require("./sifreli-oturum");
 const { E2E_ONEK, E2E_SATIR_SINIRI } = require("../e2e/tasima");
-const { YEREL_ADRES, sohbetPortunuOku, tlsDosyasiOku } = require("../tls/ayar");
+const { YEREL_ADRES, sohbetPortunuOku } = require("../tls/ayar");
 const {
   ISTEMCI_SATIR_SINIRI,
   SUNUCU_SATIR_SINIRI,
-  PAROLA_EN_COK_BAYT,
   TLS_BEKLEME_MS,
   KIMLIK_BEKLEME_MS,
   KAYIT_ONAYI,
@@ -23,20 +20,6 @@ const {
   kimlikKomutunuAyir,
   satirOkuyucu,
 } = require("../protocol");
-
-// ca güvenilecek sertifikadır. baglandi yalnızca TLS doğrulaması tamamlanınca çağrılır.
-function tlsBaglantisiKur({ host, port, ca }, baglandi) {
-  return tls.connect({
-    host,
-    port,
-    // SNI yalnız DNS adlarıyla kullanılır. IP adresi sertifikanın IP alanında doğrulanır.
-    servername: isIP(host) ? undefined : host,
-    ca: ca ?? tlsDosyasiOku("TLS_CA_FILE", "certs/server-cert.pem"),
-    minVersion: "TLSv1.2",
-    rejectUnauthorized: true,
-    checkServerIdentity: (_sunucuAdi, sertifika) => tls.checkServerIdentity(host, sertifika),
-  }, baglandi);
-}
 
 /**
  * girdi kullanıcı adıdır. host ve port TLS sunucusunun adresidir.
@@ -69,8 +52,7 @@ async function istemciBaslat(girdi, {
   let kasaIslemi;
   let komutKuyrugu = Promise.resolve();
   let bekleyenKomut = 0;
-  const parolaKarsilastirmaAnahtari = randomBytes(32);
-  const parolaIzi = (parola) => createHmac("sha256", parolaKarsilastirmaAnahtari).update(parola).digest("hex");
+  const { iz: parolaIzi, kapat: parolaIziniTemizle } = parolaKarsilastiriciOlustur();
   let hesapParolasiIzi = null;
 
   const socket = tlsBaglantisiKur({ host, port, ca }, () => {
@@ -171,7 +153,7 @@ async function istemciBaslat(girdi, {
       });
       await sifreliOturum.baslat();
       hesapParolasiIzi = null;
-      parolaKarsilastirmaAnahtari.fill(0);
+      parolaIziniTemizle();
     } catch (hata) {
       await sifreliOturum?.kapat();
       await kasa?.kapat();
@@ -196,13 +178,11 @@ async function istemciBaslat(girdi, {
         kasaIslemi = kasayiHazirla(satir);
         return;
       }
-      if (!satir || Buffer.byteLength(satir) > PAROLA_EN_COK_BAYT) {
-        cikis.write(`Parola 1 ile ${PAROLA_EN_COK_BAYT} UTF-8 baytı arasında olmalı.\n`);
-        return;
-      }
-      const istek = `${komut}|${JSON.stringify([kullaniciAdi, satir])}\n`;
-      if (Buffer.byteLength(istek) - 1 > ISTEMCI_SATIR_SINIRI) {
-        cikis.write("Kimlik isteği satır sınırını aşıyor.\n");
+      let istek;
+      try {
+        istek = kimlikSatiriYaz(komut, kullaniciAdi, satir);
+      } catch (hata) {
+        cikis.write(hata.message + "\n");
         return;
       }
       if (komut === "LOGIN") hesapParolasiIzi = parolaIzi(satir);
@@ -275,7 +255,7 @@ async function istemciBaslat(girdi, {
       await sifreliOturum?.kapat();
       await kasa?.kapat();
       hesapParolasiIzi = null;
-      parolaKarsilastirmaAnahtari.fill(0);
+      parolaIziniTemizle();
 
       if (!kullaniciKapatti && kod === 0) {
         if (oturumAcik) {

@@ -42,7 +42,14 @@ test("PostgreSQL: şifreli kuyruk, grup üyeliği, tekrar gönderim ve teslim on
     await deniz.iste("anahtar-yayimla", denizDemeti);
     assert.equal(await ali.iste("grup", "olustur", grup), `${grup} grubu oluşturuldu.`);
     grupOlustu = true;
+    assert.deepEqual(await ali.iste("gruplar", null), [grup]);
+    assert.deepEqual(await ali.iste("gruplar", grup), []);
+    assert.deepEqual(await deniz.iste("gruplar", null), []);
+    await assert.rejects(deniz.iste("grup-uyeler", grup), /üyesi değilsin/);
     assert.equal(await deniz.iste("grup", "katil", grup), `${grup} grubuna katıldın.`);
+    const uyeler = await deniz.iste("grup-uyeler", grup);
+    assert.deepEqual(uyeler.map(([ad]) => ad).sort(), [aliAdi, denizAdi]);
+    assert.deepEqual(uyeler.find(([ad]) => ad === denizAdi)[1], denizDemeti);
 
     const { surum } = await ali.iste("hedefler", "grup", grup);
     const alininKimligi = testKimligi(aliAdi);
@@ -85,6 +92,7 @@ test("PostgreSQL: şifreli kuyruk, grup üyeliği, tekrar gönderim ve teslim on
     const yeni = await dinle(t, testSunucusu(sunucuAyar));
     const kasa = bellekKasaAc(denizAdi, [aliAdi]);
     const alici = await katil(t, yeni.port, denizAdi, kasa);
+    assert.deepEqual(await alici.iste("gruplar", null), [grup]);
     await alici.oku("Bozuk bekleyen mesajlar teslim edilmedi.");
     await alici.oku(`[Özel] ${aliAdi}: çevrimdışı özel mesaj`);
     await alici.oku(`[${grup}] ${aliAdi}: çevrimdışı grup mesajı`);

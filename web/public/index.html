@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Güvenli Mesajlaşma · BSM451</title>
+  <link rel="stylesheet" href="/stil.css">
+  <script src="/arayuz.js" defer></script>
+</head>
+<body>
+  <main class="uygulama">
+    <section class="erişim panel" id="erisim" aria-label="Hesap erişimi">
+      <aside class="erisim-marka">
+        <div class="marka"><span class="marka-simge kilit" aria-hidden="true"></span><span>BSM451</span></div>
+        <div class="koruma-cizimi" aria-hidden="true">
+          <div class="cember cember-dis"></div><div class="cember cember-ic"></div>
+          <div class="koruma-merkez"><span class="kilit"></span></div>
+          <span class="uydu uydu-bir"></span><span class="uydu uydu-iki"></span>
+        </div>
+        <div><h1>Güvenli<br> Mesajlaşma</h1><p>Uçtan uca şifreli sohbet</p></div>
+      </aside>
+      <div class="erisim-icerik">
+        <div id="kimlik">
+          <div class="durum"><span class="durum-nokta"></span><span id="erisim-durum">Yerel köprüye bağlanılıyor</span></div>
+          <h2 id="kimlik-baslik">Hesabına giriş yap</h2>
+          <div class="sekme" aria-label="Hesap işlemi">
+            <button type="button" id="giris-sec" aria-pressed="true">Giriş yap</button>
+            <button type="button" id="kayit-sec" aria-pressed="false">Kayıt ol</button>
+          </div>
+          <form id="kimlik-form" autocomplete="off">
+            <label for="kullanici">Kullanıcı adı</label>
+            <input id="kullanici" type="text" placeholder="Örn. Deniz" maxlength="64" autocapitalize="none" spellcheck="false" required>
+            <label for="parola">Hesap parolası</label>
+            <input id="parola" type="password" placeholder="Parolanı gir" maxlength="1024" required>
+            <label for="parola-tekrar" id="parola-tekrar-etiket" hidden>Hesap parolası tekrar</label>
+            <input id="parola-tekrar" type="password" maxlength="1024" disabled hidden>
+            <button class="birincil" id="kimlik-onay" disabled>Giriş yap</button>
+          </form>
+        </div>
+        <div id="kasa" hidden>
+          <span class="mini-simge kilit" aria-hidden="true"></span>
+          <h2>Anahtar kasasını aç</h2>
+          <p class="aciklama" id="kasa-aciklama"></p>
+          <form id="kasa-form" autocomplete="off">
+            <label for="kasa-parolasi">Kasa parolası</label>
+            <input id="kasa-parolasi" type="password" placeholder="En az 15 karakter" maxlength="1024" required>
+            <button class="birincil">Kasayı aç</button>
+          </form>
+          <button class="metin-dugme" id="kasa-cikis" type="button">Hesaptan çık</button>
+        </div>
+        <p class="bildirim" id="erisim-bildirim" role="status" hidden></p>
+      </div>
+    </section>
+
+    <section class="sohbet panel" id="sohbet" aria-label="Mesajlaşma" hidden>
+      <aside class="kenar" aria-label="Sohbetler">
+        <header class="kenar-marka marka"><span class="marka-simge kilit" aria-hidden="true"></span><span>Güvenli Mesajlaşma</span></header>
+        <div class="sohbet-liste-baslik"><h2>Sohbetler</h2><button type="button" id="yeni-sohbet" class="ekle" aria-label="Yeni sohbet" title="Yeni sohbet">+</button></div>
+        <nav id="sohbet-listesi" aria-label="Sohbetler"></nav>
+        <p class="kenar-bos" id="liste-bos">Henüz birebir veya grup sohbeti yok.</p>
+        <footer class="kenar-alt">
+          <div class="ben"><span class="avatar" id="ben-avatar" aria-hidden="true"></span><div><strong id="ben-ad"></strong><span class="durum"><span class="durum-nokta"></span><span id="sohbet-durum">TLS bağlı</span></span></div></div>
+          <div class="hesap-islemleri">
+            <button type="button" id="kendi-izim">Parmak izim</button>
+            <button type="button" id="kasa-parolasi-ac">Kasa parolası</button>
+            <button type="button" id="cikis">Çıkış yap</button>
+          </div>
+        </footer>
+      </aside>
+
+      <section class="mesaj-paneli" aria-label="Mesajlar">
+        <header class="mesaj-baslik">
+          <button type="button" id="sohbetlere-don" class="geri" aria-label="Sohbet listesine dön">←</button>
+          <span class="avatar hedef-avatar kilit" id="hedef-avatar" aria-hidden="true"></span>
+          <div class="hedef-baslik"><h2 id="hedef-ad">Mesajlar</h2><p id="hedef-alt">Uçtan uca şifreli</p></div>
+          <button type="button" class="sinirli" id="hedef-iz" hidden>Parmak izini doğrula</button>
+          <button type="button" class="sinirli" id="grup-uyeleri" hidden>Üyeler</button>
+        </header>
+        <div class="sohbet-bos" id="sohbet-bos">
+          <span class="bos-simge kilit" aria-hidden="true"></span>
+          <h2>Bir sohbet başlat</h2>
+          <p>Listeden bir sohbet seç veya yeni bir sohbet aç.</p>
+          <button type="button" class="birincil" id="bos-yeni-sohbet">Yeni sohbet</button>
+        </div>
+        <div class="mesaj-alani" id="mesaj-alani" hidden>
+          <button class="sinirli gecmis-dugme" id="daha-eski" type="button" hidden>Daha eski mesajlar</button>
+          <p class="mesaj-bos" id="mesaj-bos">Bu sohbette henüz mesaj yok.</p>
+          <ol id="mesaj-listesi" aria-label="Sohbet geçmişi"></ol>
+        </div>
+        <footer class="mesaj-alt" id="mesaj-alt">
+          <p class="bildirim" id="sohbet-bildirim" role="status" hidden></p>
+          <div class="teslim" id="teslim-uyarisi" hidden><p id="teslim-metni"></p><button class="metin-dugme" id="yeniden-al" type="button">Yeniden al</button></div>
+          <form id="mesaj-form" hidden>
+            <label class="yalniz-okuyucu" for="mesaj">Mesajın</label>
+            <input id="mesaj" type="text" placeholder="Bir mesaj yaz…" maxlength="8192" autocomplete="off" dir="auto" required>
+            <button class="birincil">Gönder <span aria-hidden="true">↗</span></button>
+          </form>
+        </footer>
+      </section>
+    </section>
+  </main>
+
+  <aside class="teslim oturum-uyarisi" id="oturum-uyarisi" aria-label="Oturum süresi" hidden>
+    <p role="status">Oturum yakında kapanacak.</p>
+    <button type="button" class="metin-dugme" id="oturumu-uzat">Oturumu açık tut</button>
+  </aside>
+
+  <dialog id="kasa-parolasi-pencere" aria-labelledby="kasa-parolasi-baslik">
+    <button type="button" class="kapat" aria-label="Pencereyi kapat">×</button>
+    <h2 id="kasa-parolasi-baslik">Kasa parolasını değiştir</h2>
+    <form id="kasa-parolasi-form" autocomplete="off">
+      <label for="kasa-eski-parola">Mevcut kasa parolası</label>
+      <input id="kasa-eski-parola" type="password" maxlength="1024" required>
+      <label for="kasa-yeni-parola">Yeni kasa parolası</label>
+      <input id="kasa-yeni-parola" type="password" maxlength="1024" placeholder="En az 15 karakter" required>
+      <label for="kasa-yeni-tekrar">Yeni kasa parolası tekrar</label>
+      <input id="kasa-yeni-tekrar" type="password" maxlength="1024" required>
+      <button class="birincil">Parolayı değiştir</button>
+    </form>
+    <p class="bildirim" id="kasa-parolasi-bildirim" role="status" hidden></p>
+  </dialog>
+
+  <dialog id="kisi-pencere" aria-labelledby="kisi-baslik">
+    <button type="button" class="kapat" aria-label="Pencereyi kapat">×</button>
+    <h2 id="kisi-baslik">Yeni sohbet</h2>
+    <div class="sekme sohbet-secimi" id="yeni-islemler" aria-label="Sohbet türü">
+      <button type="button" data-islem="ozel" aria-pressed="true">Birebir</button>
+      <button type="button" data-islem="olustur" aria-pressed="false">Grup oluştur</button>
+      <button type="button" data-islem="katil" aria-pressed="false">Gruba katıl</button>
+    </div>
+    <form id="kisi-form" autocomplete="off">
+      <label for="kisi-ad" id="kisi-etiket">Kullanıcı adı</label>
+      <input id="kisi-ad" type="text" placeholder="Kullanıcı adını gir" maxlength="80" autocapitalize="none" spellcheck="false" required>
+      <button class="birincil" id="kisi-onay">Sohbeti aç</button>
+    </form>
+    <p class="bildirim" id="kisi-bildirim" role="status" hidden></p>
+  </dialog>
+
+  <dialog id="uyeler-pencere" aria-labelledby="uyeler-baslik">
+    <button type="button" class="kapat" aria-label="Pencereyi kapat">×</button>
+    <h2 id="uyeler-baslik">Grup üyeleri</h2>
+    <ul id="uye-listesi" aria-label="Grup üyeleri"></ul>
+    <p class="bildirim" id="uyeler-bildirim" role="status" hidden></p>
+    <div class="uyeler-islemler">
+      <button type="button" class="sinirli" id="uyeleri-yenile">Yenile</button>
+      <button type="button" class="sinirli ayril" id="gruptan-ayril">Gruptan ayrıl</button>
+    </div>
+  </dialog>
+
+  <dialog id="iz-pencere" aria-labelledby="iz-baslik">
+    <button type="button" class="kapat" aria-label="Pencereyi kapat">×</button>
+    <h2 id="iz-baslik">Parmak izi</h2>
+    <p class="aciklama" id="iz-aciklama"></p>
+    <code id="iz-deger" class="parmak-izi"></code>
+    <p id="eski-iz" class="bildirim hata" hidden></p>
+    <form id="iz-form" autocomplete="off" hidden>
+      <label for="dogrulanacak-iz">Ayrı kanaldan aldığın parmak izi</label>
+      <input id="dogrulanacak-iz" type="text" maxlength="80" placeholder="64 onaltılık karakter" autocapitalize="none" spellcheck="false" required>
+      <button class="birincil">Parmak izini doğrula</button>
+    </form>
+    <p class="bildirim" id="iz-bildirim" role="status" hidden></p>
+  </dialog>
+</body>
+</html>

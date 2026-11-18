@@ -11,6 +11,14 @@ function yanitYaz(socket, yanit) {
 
 // Sunucu zarf imzalarını doğrular ve yönlendirir. Mesaj içeriğini açacak anahtarı yoktur.
 function sifreliSohbetOlustur(depo, oturumlar) {
+  async function uyeOlunanGrubuBul(ad, hedef) {
+    if (!gecerliGrup(hedef)) throw new Error(GRUP_ADI_HATASI);
+    const grup = await depo.grupUyeleri(hedef);
+    if (!grup) throw new Error("Böyle bir grup bulunamadı.");
+    if (!grup.uyeler.includes(ad)) throw new Error("Bu grubun üyesi değilsin.");
+    return grup;
+  }
+
   async function hedefleriBul(ad, tur, hedef) {
     let adlar;
     let surum = null;
@@ -19,10 +27,7 @@ function sifreliSohbetOlustur(depo, oturumlar) {
     } else if (tur === "yayin" && hedef === null) {
       adlar = [...oturumlar].filter(([uye, socket]) => uye !== ad && socket.e2eHazir).map(([uye]) => uye);
     } else if (tur === "grup") {
-      if (!gecerliGrup(hedef)) throw new Error(GRUP_ADI_HATASI);
-      const grup = await depo.grupUyeleri(hedef);
-      if (!grup) throw new Error("Böyle bir grup bulunamadı.");
-      if (!grup.uyeler.includes(ad)) throw new Error("Bu grubun üyesi değilsin.");
+      const grup = await uyeOlunanGrubuBul(ad, hedef);
       adlar = grup.uyeler.filter((uye) => uye !== ad);
       surum = grup.surum;
     } else {
@@ -83,6 +88,15 @@ function sifreliSohbetOlustur(depo, oturumlar) {
     }
     if (komut === "hedefler" && args.length === 2) return hedefleriBul(ad, ...args);
     if (komut === "gonder" && args.length === 4) return gonder(ad, ...args);
+    if (komut === "gruplar" && args.length === 1 && (args[0] === null || gecerliGrup(args[0]))) {
+      return depo.gruplariBul(ad, args[0]);
+    }
+    if (komut === "grup-uyeler" && args.length === 1) {
+      // Açık anahtar yayımlamayan hesap da üye listesinde görünür.
+      const { uyeler } = await uyeOlunanGrubuBul(ad, args[0]);
+      const anahtarlar = new Map((await depo.anahtarlariBul(uyeler)).map((demet) => [demet[0], demet]));
+      return uyeler.map((uye) => [uye, anahtarlar.get(uye) ?? null]);
+    }
     if (komut === "grup" && args.length === 2 && ["olustur", "katil", "ayril"].includes(args[0])) {
       const [islem, grup] = args;
       const gecerli = islem === "olustur" ? gecerliYeniGrupAdi(grup) : gecerliGrup(grup);
