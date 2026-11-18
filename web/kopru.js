@@ -3,6 +3,7 @@ const { readFileSync } = require("node:fs");
 const { join } = require("node:path");
 const { randomBytes, timingSafeEqual } = require("node:crypto");
 const { kullaniciAdiniDogrula } = require("../protocol");
+const { gecerliGrup, GRUP_ADI_HATASI } = require("../e2e/kriptografi");
 const { YEREL_ADRES, sohbetPortunuOku } = require("../tls/ayar");
 const { webOturumuOlustur } = require("./sohbet");
 
@@ -64,6 +65,20 @@ function hedefOku(girdi) {
   const ad = typeof girdi === "string" && kullaniciAdiniDogrula(girdi);
   if (!ad) throw new IstekHatasi(400, "Geçerli bir kullanıcı adı gir.");
   return ad;
+}
+
+function grupAdiOku(ad) {
+  if (!gecerliGrup(ad)) throw new IstekHatasi(400, GRUP_ADI_HATASI);
+  return ad;
+}
+
+function sohbetHedefiOku(tur, ad, istemci) {
+  if (tur === "ozel") return hedefOku(ad);
+  if (tur === "yayin" && (ad === undefined || ad === null)) return null;
+  if (tur !== "grup") throw new IstekHatasi(400, "Geçersiz sohbet hedefi.");
+  const grup = grupAdiOku(ad);
+  if (!istemci.grupUyesiMi(grup)) throw new IstekHatasi(403, "Bu grubun üyesi değilsin.");
+  return grup;
 }
 
 function basliklariYaz(yanit) {
@@ -133,7 +148,9 @@ function webSunucusuOlustur(ayarlar) {
       if (istemci.durum !== "sohbet") throw new IstekHatasi(401, "Önce anahtar kasasını aç.");
       const girdi = url.searchParams.get("once");
       if (girdi !== null && !/^\d{1,9}$/.test(girdi)) throw new IstekHatasi(400, "Geçersiz geçmiş sayfası.");
-      return jsonYaz(yanit, 200, istemci.gecmis(hedefOku(url.searchParams.get("ad")), girdi === null ? null : Number(girdi)));
+      const tur = url.searchParams.get("tur") ?? "ozel";
+      const ad = sohbetHedefiOku(tur, url.searchParams.get("ad"), istemci);
+      return jsonYaz(yanit, 200, istemci.gecmis(tur, ad, girdi === null ? null : Number(girdi)));
     }
     if (yontem !== "POST") throw new IstekHatasi(404, "İşlem bulunamadı.");
     if (kayit.mesgul) throw new IstekHatasi(409, "Önceki işlemin bitmesini bekle.");
@@ -166,8 +183,13 @@ function webSunucusuOlustur(ayarlar) {
         sonuc = { anahtar: await istemci.anahtar(hedefOku(veri.ad)) };
       } else if (yol === "/api/guven") {
         await istemci.guven(hedefOku(veri.ad), veri.iz);
+      } else if (yol === "/api/grup") {
+        sonuc = await istemci.grupIsle(veri.islem, grupAdiOku(veri.ad));
+      } else if (yol === "/api/grup-uyeler") {
+        sonuc = { uyeler: await istemci.grupUyeleri(sohbetHedefiOku("grup", veri.ad, istemci)) };
       } else if (yol === "/api/gonder") {
-        sonuc = await istemci.gonder(hedefOku(veri.ad), veri.metin);
+        const tur = veri.tur ?? "ozel";
+        sonuc = await istemci.gonder(tur, sohbetHedefiOku(tur, veri.ad, istemci), veri.metin);
       } else if (yol === "/api/bekleyen") {
         await istemci.bekleyen();
       } else {

@@ -82,6 +82,7 @@ form > .birincil { margin-top: 8px; }
 .ekle { border: 1px solid #4b7573; border-radius: 8px; color: #d5f5e1; background: var(--koyu-acik); padding: 0; width: 33px; height: 33px; font-size: 22px; line-height: 1; }
 .ekle:hover { background: #28524f; }
 #sohbet-listesi { overflow: auto; padding: 0 11px 12px; }
+.sohbet-kategori { color: #bad1c9; font-size: 12px; font-weight: 650; margin: 13px 10px 5px; }
 .sohbet-kisi { display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: 10px; align-items: center; text-align: start; width: 100%; padding: 9px 10px; border: 1px solid transparent; background: transparent; color: inherit; border-radius: 10px; }
 .sohbet-kisi:hover { background: #1c4346; }
 .sohbet-kisi[aria-current="true"] { background: #244b4c; border-color: #3d6b64; }
@@ -89,6 +90,8 @@ form > .birincil { margin-top: 8px; }
 .sohbet-kisi strong { display: block; font-size: 14px; overflow-wrap: anywhere; }
 .sohbet-kisi .onizleme { color: #b8d3cb; font-size: 12px; margin-top: 2px; }
 .avatar { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 12px; background: #d4eddf; color: #245747; font-size: 14px; font-weight: 700; flex: none; }
+.avatar-grup { background: #dfe5f1; color: #354966; font-size: 17px; }
+.avatar-yayin { background: #f0e8cf; color: #665225; font-size: 19px; }
 .kenar-bos { color: #bad1c9; font-size: 13px; padding: 5px 21px 16px; }
 .kenar-alt { margin-top: auto; border-top: 1px solid #66888638; padding: 17px 21px; }
 .ben { display: flex; gap: 10px; align-items: center; min-width: 0; }
@@ -119,6 +122,7 @@ form > .birincil { margin-top: 8px; }
 .balon { max-width: min(85%, 560px); background: #fff; border: 1px solid #dfeae4; border-radius: 5px 13px 13px 13px; padding: 9px 12px; overflow-wrap: anywhere; }
 .balon.giden { align-self: flex-end; background: #dcefe4; border-color: #cde7d8; border-radius: 13px 5px 13px 13px; }
 .balon p { white-space: pre-wrap; line-height: 1.45; font-size: 15px; }
+.balon-gonderen { display: block; color: #2c7058; font-size: 12px; margin-bottom: 2px; }
 .balon small { display: block; margin-top: 3px; text-align: end; color: #46645d; font-size: 11px; }
 .mesaj-alt { padding: 0 22px 14px; }
 .mesaj-alt:empty { padding: 0; }
@@ -134,6 +138,14 @@ dialog h2 { font-size: 23px; margin: 0 34px 14px 0; }
 .kapat { position: absolute; right: 17px; top: 15px; width: 33px; height: 33px; border: 0; border-radius: 9px; color: #224843; background: #edf3ef; font-size: 22px; line-height: 1; }
 .parmak-izi { display: block; word-break: break-all; font-size: 14px; line-height: 1.6; padding: 11px 13px; border: 1px solid #cfe2d8; border-radius: 9px; background: #f0f8f3; color: #245747; user-select: all; }
 #iz-form { margin-top: 14px; }
+.sohbet-secimi { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+#uye-listesi { list-style: none; padding: 0; margin: 0; max-height: min(45dvh, 360px); overflow: auto; }
+.uye { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--cizgi); }
+.uye strong { display: block; overflow-wrap: anywhere; }
+.uye small { color: var(--yazi-ikincil); }
+.uye .sinirli { flex: none; }
+.uyeler-islemler { display: flex; justify-content: space-between; gap: 8px; margin-top: 16px; }
+.ayril { color: #8b402e; }
 .yalniz-okuyucu { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 @media (max-width: 720px) {

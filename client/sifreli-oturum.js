@@ -2,7 +2,7 @@ const {
   demetOlustur, demetiDogrula, mesajiAc, mesajiSifrele, paketHashi,
   parmakIziMi, mesajKimligiMi, MESAJ_BAYT_SINIRI, gecerliAd, gecerliGrup, gecerliYeniGrupAdi, GRUP_ADI_HATASI,
 } = require("../e2e/kriptografi");
-const { cerceveYaz, cerceveOku, SAYFA_SINIRI } = require("../e2e/tasima");
+const { cerceveYaz, cerceveOku, ALICI_SINIRI, SAYFA_SINIRI, GRUP_SAYFA_SINIRI } = require("../e2e/tasima");
 const { kullaniciAdiniDogrula } = require("../protocol");
 
 function protokolOlustur(socket, yeniMesaj) {
@@ -109,12 +109,16 @@ function sifreliOturumOlustur({ ad, kasa, iste, yaz, sunucuBildirimi = yaz, uyar
     return anahtar;
   }
 
+  function izDurumu(hesap, iz) {
+    const onceki = kayitliIz(hesap) ?? null;
+    return { iz, onceki, dogrulandi: iz !== null && (hesap === ad ? yerel.parmakIzi === iz : onceki === iz) };
+  }
+
   // Sunucu aday anahtarı verir, güven kararı kasada kayıtlı parmak izine dayanır.
   async function anahtarDurumu(hesap) {
     if (!hazir || !gecerliAd(hesap)) throw new Error("Geçerli bir kullanıcı adı gir.");
     const { parmakIzi: iz } = demetiDogrula(await anahtarBul(hesap));
-    const onceki = kayitliIz(hesap) ?? null;
-    return { iz, onceki, dogrulandi: onceki === iz };
+    return izDurumu(hesap, iz);
   }
 
   async function anahtaraGuven(hesap, iz) {
@@ -124,6 +128,47 @@ function sifreliOturumOlustur({ ad, kasa, iste, yaz, sunucuBildirimi = yaz, uyar
       durum.guven = durum.guven.filter(([ad]) => ad !== hesap);
       durum.guven.push([hesap, iz]);
     });
+  }
+
+  // Grup adının tam değeri kullanılır. Eski boşluklu adlar katılma ve ayrılmada geçerlidir.
+  async function grupIsle(islem, grup) {
+    if (!hazir || !["olustur", "katil", "ayril"].includes(islem)) throw new Error("Geçersiz grup işlemi.");
+    if (!(islem === "olustur" ? gecerliYeniGrupAdi(grup) : gecerliGrup(grup))) throw new Error(GRUP_ADI_HATASI);
+    const yanit = await iste("grup", islem, grup);
+    if (typeof yanit !== "string") throw new Error("Geçersiz grup bildirimi.");
+    return yanit;
+  }
+
+  async function grupUyeleri(grup) {
+    if (!hazir || !gecerliGrup(grup)) throw new Error(GRUP_ADI_HATASI);
+    const uyeler = await iste("grup-uyeler", grup);
+    if (!Array.isArray(uyeler) || uyeler.length > ALICI_SINIRI + 1) throw new Error("Geçersiz üye listesi.");
+    return uyeler.map((uye) => {
+      if (!Array.isArray(uye) || uye.length !== 2 || !gecerliAd(uye[0])) throw new Error("Geçersiz grup üyesi.");
+      const [hesap, demet] = uye;
+      const kimlik = demet === null ? null : demetiDogrula(demet);
+      if (kimlik && kimlik.ad !== hesap) throw new Error("Açık anahtar grup üyesine ait değil.");
+      return { ad: hesap, ...izDurumu(hesap, kimlik?.parmakIzi ?? null) };
+    });
+  }
+
+  // İstemci yalnızca kendi üyeliklerini ister ve ilerlemeyen bir sayfayı reddeder.
+  async function gruplariOku() {
+    const gruplar = new Set();
+    let onceki = null;
+    let sayfa;
+    do {
+      sayfa = await iste("gruplar", onceki);
+      if (!Array.isArray(sayfa) || sayfa.length > GRUP_SAYFA_SINIRI) throw new Error("Geçersiz grup listesi.");
+      for (const grup of sayfa) {
+        if (!gecerliGrup(grup) || gruplar.has(grup)) {
+          throw new Error("Geçersiz grup listesi.");
+        }
+        gruplar.add(grup);
+      }
+      onceki = sayfa.at(-1);
+    } while (sayfa.length === GRUP_SAYFA_SINIRI);
+    return [...gruplar];
   }
 
   // Zarf doğrulanıp yerel kasaya yazılmadan sunucuya teslim onayı gitmez.
@@ -139,7 +184,9 @@ function sifreliOturumOlustur({ ad, kasa, iste, yaz, sunucuBildirimi = yaz, uyar
       const kaynak = guvenilirKimlik(anahtarlar.get(ad));
       const metin = mesajiAc(paket, kaynak, yerel, kasa.kimlik);
       const satir = satirBicimle(paket.h, metin);
-      await kasa.guncelle((durum) => durum.gelen.push({ id, hash, satir, zaman: Date.now() }));
+      const [, gonderen, , tur, grup] = paket.h;
+      const hedef = tur === "grup" ? grup : tur === "ozel" ? gonderen : null;
+      await kasa.guncelle((durum) => durum.gelen.push({ id, hash, satir, zaman: Date.now(), tur, hedef, gonderen }));
       yaz(satir);
     }
     await iste("teslim", id, hash);
@@ -184,10 +231,10 @@ function sifreliOturumOlustur({ ad, kasa, iste, yaz, sunucuBildirimi = yaz, uyar
   async function gidenKaydiGonder(giden) {
     const mesaj = await iste("gonder", giden.tur, giden.hedef, giden.surum, giden.paketler);
     await kasa.guncelle((durum) => {
-      // Kuyruktan çıkış ve özel mesaj geçmişi aynı kasa yazımında güncellenir.
+      // Kuyruktan çıkış ve web mesaj geçmişi aynı kasa yazımında güncellenir.
       if (giden.gecmiseAl && durum.giden.some(({ id }) => id === giden.id)) {
         (durum.gonderilen ??= []).push({
-          id: giden.id, hedef: giden.hedef, metin: giden.metin, zaman: giden.zaman,
+          id: giden.id, tur: giden.tur, hedef: giden.hedef, metin: giden.metin, zaman: giden.zaman,
         });
       }
       durum.giden = durum.giden.filter(({ id }) => id !== giden.id);
@@ -210,7 +257,7 @@ function sifreliOturumOlustur({ ad, kasa, iste, yaz, sunucuBildirimi = yaz, uyar
       throw new Error(`Mesaj boş olamaz ve en fazla ${MESAJ_BAYT_SINIRI} UTF-8 baytı olabilir.`);
     }
     const { demetler, surum } = await iste("hedefler", tur, hedef);
-    if (!demetler.length) return yaz("Uygun alıcı bulunamadı.");
+    if (!demetler.length) return { aliciSayisi: 0 };
     const hedefler = demetler.map(guvenilirKimlik);
     if (tur === "ozel" && (hedefler.length !== 1 || hedefler[0].ad !== hedef)) {
       throw new Error("Açık anahtar istenen alıcıya ait değil.");
@@ -225,8 +272,14 @@ function sifreliOturumOlustur({ ad, kasa, iste, yaz, sunucuBildirimi = yaz, uyar
     } catch (hata) {
       throw Object.assign(new Error(`Gönderim bekliyor (${giden.id}). ${hata.message}`), {
         kod: "GONDERIM_BEKLIYOR",
+        neden: hata.message,
       });
     }
+    return { aliciSayisi: paketler.length };
+  }
+
+  async function terminalGonder(tur, hedef, metin) {
+    if (!(await sifreliGonder(tur, hedef, metin)).aliciSayisi) yaz("Uygun alıcı bulunamadı.");
   }
 
   async function komut(satir) {
@@ -255,7 +308,7 @@ function sifreliOturumOlustur({ ad, kasa, iste, yaz, sunucuBildirimi = yaz, uyar
     if (satir === "/gecmis-temizle") {
       // Teslim kimlikleri, bağlantı sonrası tekrarları ayırt etmek için tutulur.
       await kasa.guncelle((durum) => {
-        for (const kayit of durum.gelen) delete kayit.satir;
+        durum.gelen = durum.gelen.map(({ id, hash, zaman }) => ({ id, hash, zaman }));
         delete durum.gonderilen;
       });
       return;
@@ -274,7 +327,7 @@ function sifreliOturumOlustur({ ad, kasa, iste, yaz, sunucuBildirimi = yaz, uyar
     const grupKomutu = grupKomutunuAyir(satir);
     if (grupKomutu) {
       const { islem, ad, metin } = grupKomutu;
-      if (islem === "mesaj") return sifreliGonder("grup", ad, metin);
+      if (islem === "mesaj") return terminalGonder("grup", ad, metin);
       if (islem === "uyeler") {
         const { demetler } = await iste("hedefler", "grup", ad);
         for (const demet of demetler) {
@@ -284,28 +337,29 @@ function sifreliOturumOlustur({ ad, kasa, iste, yaz, sunucuBildirimi = yaz, uyar
         }
         return;
       }
-      const yanit = await iste("grup", islem, ad);
-      if (typeof yanit !== "string") throw new Error("Geçersiz grup bildirimi.");
-      return sunucuBildirimi(yanit);
+      return sunucuBildirimi(await grupIsle(islem, ad));
     }
     if (satir.startsWith("@")) {
       const [, girdi, metin] = /^@(\S+) (.*)$/u.exec(satir) ?? [];
       const hedef = kullaniciAdiniDogrula(girdi);
       if (!hedef || !metin) throw new Error("Kullanıcı bulunamadı veya mesaj boş.");
-      return sifreliGonder("ozel", hedef, metin);
+      return terminalGonder("ozel", hedef, metin);
     }
-    if (satir.trim()) return sifreliGonder("yayin", null, satir);
+    if (satir.trim()) return terminalGonder("yayin", null, satir);
   }
 
   return {
     parmakIzi: yerel.parmakIzi,
     anahtarDurumu,
     anahtaraGuven,
-    ozelGonder(hedef, metin) {
-      if (!hazir || !gecerliAd(hedef) || hedef === ad || typeof metin !== "string") {
-        throw new Error("Geçerli bir alıcı ve mesaj gir.");
-      }
-      return sifreliGonder("ozel", hedef, metin, true);
+    grupIsle,
+    grupUyeleri,
+    gruplariOku,
+    mesajGonder(tur, hedef, metin) {
+      const gecerli = tur === "ozel" ? gecerliAd(hedef) && hedef !== ad
+        : tur === "grup" ? gecerliGrup(hedef) : tur === "yayin" && hedef === null;
+      if (!hazir || !gecerli || typeof metin !== "string") throw new Error("Geçerli bir alıcı ve mesaj gir.");
+      return sifreliGonder(tur, hedef, metin, true);
     },
     async baslat() {
       const iz = await iste("anahtar-yayimla", demet);

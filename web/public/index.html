@@ -55,8 +55,8 @@
       <aside class="kenar" aria-label="Sohbetler">
         <header class="kenar-marka marka"><span class="marka-simge kilit" aria-hidden="true"></span><span>Güvenli Mesajlaşma</span></header>
         <div class="sohbet-liste-baslik"><h2>Sohbetler</h2><button type="button" id="yeni-sohbet" class="ekle" aria-label="Yeni sohbet" title="Yeni sohbet">+</button></div>
-        <nav id="sohbet-listesi" aria-label="Kişiler"></nav>
-        <p class="kenar-bos" id="liste-bos">Henüz bir sohbet yok.</p>
+        <nav id="sohbet-listesi" aria-label="Sohbetler"></nav>
+        <p class="kenar-bos" id="liste-bos">Henüz birebir veya grup sohbeti yok.</p>
         <footer class="kenar-alt">
           <div class="ben"><span class="avatar" id="ben-avatar" aria-hidden="true"></span><div><strong id="ben-ad"></strong><span class="durum"><span class="durum-nokta"></span><span id="sohbet-durum">TLS bağlı</span></span></div></div>
           <div class="hesap-islemleri">
@@ -71,11 +71,12 @@
           <span class="avatar hedef-avatar kilit" id="hedef-avatar" aria-hidden="true"></span>
           <div class="hedef-baslik"><h2 id="hedef-ad">Mesajlar</h2><p id="hedef-alt">Uçtan uca şifreli</p></div>
           <button type="button" class="sinirli" id="hedef-iz" hidden>Parmak izini doğrula</button>
+          <button type="button" class="sinirli" id="grup-uyeleri" hidden>Üyeler</button>
         </header>
         <div class="sohbet-bos" id="sohbet-bos">
           <span class="bos-simge kilit" aria-hidden="true"></span>
           <h2>Bir sohbet başlat</h2>
-          <p>Listeden bir kişi seç veya kullanıcı adıyla yeni bir sohbet aç.</p>
+          <p>Listeden bir sohbet seç veya yeni bir sohbet aç.</p>
           <button type="button" class="birincil" id="bos-yeni-sohbet">Yeni sohbet</button>
         </div>
         <div class="mesaj-alani" id="mesaj-alani" hidden>
@@ -99,12 +100,28 @@
   <dialog id="kisi-pencere" aria-labelledby="kisi-baslik">
     <button type="button" class="kapat" aria-label="Pencereyi kapat">×</button>
     <h2 id="kisi-baslik">Yeni sohbet</h2>
+    <div class="sekme sohbet-secimi" id="yeni-islemler" aria-label="Sohbet türü">
+      <button type="button" data-islem="ozel" aria-pressed="true">Birebir</button>
+      <button type="button" data-islem="olustur" aria-pressed="false">Grup oluştur</button>
+      <button type="button" data-islem="katil" aria-pressed="false">Gruba katıl</button>
+    </div>
     <form id="kisi-form" autocomplete="off">
-      <label for="kisi-ad">Kullanıcı adı</label>
-      <input id="kisi-ad" type="text" placeholder="Kullanıcı adını gir" maxlength="64" autocapitalize="none" spellcheck="false" required>
-      <button class="birincil">Sohbeti aç</button>
+      <label for="kisi-ad" id="kisi-etiket">Kullanıcı adı</label>
+      <input id="kisi-ad" type="text" placeholder="Kullanıcı adını gir" maxlength="80" autocapitalize="none" spellcheck="false" required>
+      <button class="birincil" id="kisi-onay">Sohbeti aç</button>
     </form>
     <p class="bildirim" id="kisi-bildirim" role="status" hidden></p>
+  </dialog>
+
+  <dialog id="uyeler-pencere" aria-labelledby="uyeler-baslik">
+    <button type="button" class="kapat" aria-label="Pencereyi kapat">×</button>
+    <h2 id="uyeler-baslik">Grup üyeleri</h2>
+    <ul id="uye-listesi" aria-label="Grup üyeleri"></ul>
+    <p class="bildirim" id="uyeler-bildirim" role="status" hidden></p>
+    <div class="uyeler-islemler">
+      <button type="button" class="sinirli" id="uyeleri-yenile">Yenile</button>
+      <button type="button" class="sinirli ayril" id="gruptan-ayril">Gruptan ayrıl</button>
+    </div>
   </dialog>
 
   <dialog id="iz-pencere" aria-labelledby="iz-baslik">

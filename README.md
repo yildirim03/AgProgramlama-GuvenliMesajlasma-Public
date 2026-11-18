@@ -109,13 +109,17 @@ LOGIN|["<kullanıcı adı>","<parola>"]
 
 Kimlik isteklerini sırayla gönder. Yanlış parola ve bulunamayan kullanıcı aynı yanıtı alır. TLS sonrası giriş süresi 90 saniye, kayıt ve giriş için deneme sınırı bağlantı başına 5 ve kaynak IP başına 60 saniyede 20'dir. Eski `JOIN|ad` veya açık oturumda yeni bir kimlik isteği bağlantıyı kapatır ve sohbete iletilmez.
 
-Oturum sonrası `E2E|[istekNo, işlem, ...alanlar]` kullanılır. `sonuc` ve `hata` yanıtları istek numarasını taşır. Sunucunun `bekleyen` bildirimi alımı tetikler. Başlıca işlemler `anahtar-yayimla`, `anahtar-bul`, `hedefler`, `grup`, `gonder`, `bekleyen` ve `teslim`dir. `gonder` tür, hedef, grup sürümü ve zarfları alır. `teslim` zarf kimliği ve SHA-256 hash ile yalnız oturum sahibine ait satırı onaylar.
+Oturum sonrası `E2E|[istekNo, işlem, ...alanlar]` kullanılır. `sonuc` ve `hata` yanıtları istek numarasını taşır. Sunucunun `bekleyen` bildirimi alımı tetikler. `gruplar`, oturum sahibinin üyelik listesini sayfalar. İlk çağrı `null`, sonraki çağrılar önceki sayfanın son grup adını alır. `grup-uyeler` bir grup adı alır ve yalnız üyeye kullanıcı adlarını ve varsa açık anahtar demetlerini döndürür. `gonder` tür, hedef, grup sürümü ve zarfları alır. `teslim` zarf kimliği ve SHA-256 hash ile yalnız oturum sahibine ait satırı onaylar.
 
 ## Yerel web arayüzü
 
 TLS sohbet sunucusunu `npm start` ile başlat. Aynı projede ayrı bir terminalde `npm run ui` çalıştır ve tarayıcının adres çubuğuna `http://127.0.0.1:8787` yaz. Gerekirse `.env` içinde `WEB_PORT` değerini değiştir. Köprü `CHAT_HOST`, `CHAT_PORT`, `TLS_CA_FILE` ve `CHAT_KEY_DIR` için terminal istemcisinin ayarlarını kullanır.
 
-Giriş yaptıktan sonra kasa parolasını gir. **Yeni sohbet** ile bir kullanıcı seç, parmak izini ayrı bir kanaldan karşılaştır ve doğrula. Karşı taraf da senin izini doğrulamalı. Birebir sohbet geçmişi mevcut şifreli kasadan okunur. Web'den gönderilen yeni mesajlar da kasaya kaydedilir. Bekleyen mesajlar yeniden girişte kasa açılınca alınır. Terminal ve web istemcisinde aynı hesabı ve kasayı eşzamanlı açma.
+Giriş yaptıktan sonra kasa parolasını gir. **+** menüsünden birebir sohbet açabilir, grup oluşturabilir veya adıyla bir gruba katılabilirsin. **Üyeler** seçeneği listedeki parmak izlerini açar ve gruptan ayrılmanı sağlar. Alıcıların parmak izlerini ayrı bir kanaldan karşılaştırıp doğrula. Alıcıların da senin izini doğrulaması gerekir.
+
+Sol menüde **Herkese mesaj**, açık anahtarını yayımlamış çevrimiçi hesaplara yayın yapar. Gönderim, güncel alıcı listesindeki her hesap için ayrı zarf oluşturur. Doğrulanmamış iz varsa gönderim durur. Grup üyeliği gönderim sırasında değişirse sunucu eski alıcı listesini reddeder.
+
+Sohbet geçmişi mevcut şifreli kasadan okunur. Web'den gönderilen yeni mesajlar da kasaya kaydedilir. Bekleyen grup ve birebir mesajları yeniden girişte kasa açılınca alınır. Gruptan ayrılınca grup web listesinden kalkar ve kasa kayıtları korunur. Eski kasa satırlarında `[Özel]` etiketi birebir olarak yorumlanır. Yeni kayıtlar aynı adlı grubu imzalı zarfın türüyle ayırır. Terminal ve web istemcisinde aynı hesabı ve kasayı eşzamanlı açma.
 
 Tarayıcı, mesaj metnini ve kasa parolasını yalnızca bu cihazdaki `127.0.0.1` köprüsüne iletir. Köprü, sohbet sunucusunun sertifikasını TLS el sıkışmasında doğrular. Özel anahtarlar ve kasa parolası köprüden merkezi sunucuya gitmez. Oturum bilgisi köprü belleğindedir. Tarayıcıda oturum çerezi kullanılır ve hassas veriler tarayıcı depolamasına yazılmaz. İşlem yapılmayan oturum 20 dakika sonra kapanır. Köprüyü ağ üzerinden yayımlama.
 
