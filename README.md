@@ -39,4 +39,15 @@
 - `users` tablosu kullanıcı kimliği, benzersiz kullanıcı adı, parola hash'i ve oluşturulma zamanını tutmak için hazırlandı.
 - `offline_messages` tablosu gönderen ve alıcı kimliklerini, tarihleri ve önceden şifrelenmiş yük için `ciphertext`, `nonce`, `auth_tag` ve `encryption_version` alanlarını tanımlar. PostgreSQL veri tipini ve kısıtları denetler. İçeriğin gerçekten şifrelenmiş olmasını ileride uygulama sağlamalıdır.
 
-Bu aşama bağlantı ve şema kurulumunu kapsıyor. TCP akışı veritabanına yazmıyor. Kayıt, giriş, çevrimdışı teslimat ve uçtan uca şifreleme sonraki geliştirmelerin konusu.
+TCP mesaj akışı veritabanına yazmıyor. TCP üzerinden kayıt ve giriş, çevrimdışı teslimat ve uçtan uca şifreleme sonraki geliştirmelerin konusu.
+
+## Sunucu tarafı kullanıcı servisi
+
+`server/kullanici-servisi.js` dosyasındaki `kullaniciServisiOlustur(havuz)`, bir `pg` havuzu veya istemcisi alır. `kullaniciKaydet(ad, parola)` kullanıcıyı ekler. `kullaniciDogrula(ad, parola)` aday parolayı denetler. İki işlev de başarı durumunda kullanıcı kimliğini, adını ve kayıt tarihini döndürür.
+
+Kayıt parolası en az 15 Unicode kod noktası ve en fazla 1024 UTF-8 baytı olmalıdır. Özet alanı `scrypt-v1$<salt>$<hash>` biçimindedir. Yanlış parola ve bulunamayan kullanıcı aynı doğrulama sonucunu alır.
+
+### Kimlik servisi testleri
+
+- `npm test`, TCP testlerini ve kimlik servisi birim testlerini çalıştırır. PostgreSQL gerektirmez.
+- `npm run test:db`, gerçek PostgreSQL gerektirir. Adı `_test` ile biten ayrı bir veritabanında `npm run db:init` ile şemayı kur. `TEST_DATABASE_URL` ortam değişkenini bu veritabanının bağlantı adresine ayarla ve entegrasyon testlerini çalıştır. Testler her senaryonun sonunda oluşturdukları sentetik kayıtları geri alır.

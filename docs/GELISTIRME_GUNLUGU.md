@@ -94,3 +94,34 @@ TCP altyapısı `feature/tcp-iyilestirmeler` dalından PR #1 ile `main` dalına 
 - **Bağlantı havuzu.** `pgHavuzuOlustur()`, sorguların tekrar kullanabileceği bağlantıları yönetir. Şema kurulumu gerektiğinde `semayiKur()` bu havuzu kullanır ve işi bitince kapatır.
 - **Şema ve veri bütünlüğü.** `UNIQUE` aynı kullanıcı adının iki kez eklenmesini engeller. Yabancı anahtarlar, gönderen ve alıcının mevcut kullanıcılar olmasını sağlar. Şema tek bir işlemde kurulduğu için hata olursa kısmi kurulum kalmaz.
 - **Parola ve mesaj alanları.** Kullanıcı tablosu parola hash'i için bir alan ayırır. Mesaj tablosu önceden şifrelenmiş ikili yük için tasarlandı. Şema, gelen baytların gerçekten şifreli olduğunu doğrulayamaz. Şifreleme ayrı bir uygulama adımıdır.
+
+## 2026-11-18 · Kullanıcı kaydı ve parola doğrulama servisleri
+
+**Git dalı** `feature/kullanici-kimlik-dogrulama`.
+
+### Değişen dosyalar ve eklenen fonksiyonlar
+
+- `server/parola.js` dosyasındaki `parolaHashle()`, her kayıt için rastgele 16 bayt salt üretir ve yerleşik `crypto.scrypt` ile sürümlü bir özet oluşturur. `parolaDogrula()`, aday parolanın özetini `timingSafeEqual()` ile karşılaştırır. Kayıt için en az 15 Unicode kod noktası ve en fazla 1024 UTF-8 baytı kabul edilir.
+- `server/kullanici-servisi.js` dosyasındaki `kullaniciServisiOlustur()` bir PostgreSQL havuzu veya istemcisi kullanır. `kullaniciKaydet()` parola hash'ini parametreli sorguyla ekler. `kullaniciDogrula()` aynı kullanıcı adı denetimini uygular ve yanlış parola ile bulunamayan kullanıcıya aynı yanıtı verir. Başarılı sonuçlarda parola hash'i dönmez.
+- `test/kullanici-servisi.test.js` veritabanı gerektirmeyen 8 birim testi içerir. `integration/kullanici-servisi.pg.js` gerçek PostgreSQL gerektiren 2 senaryo içerir. `package.json` dosyasına ayrı `test:db` komutu eklendi.
+- `README.md` servis arayüzünü, parola sınırlarını ve test komutlarını açıklar. Bu günlüğe değişiklik ve doğrulama sonuçları eklendi.
+
+### Test sonuçları
+
+- `npm test`, macOS üzerinde Node.js v25.9.0 ile çalıştırıldı. **21 başarılı, 0 başarısız.** Mevcut 13 TCP testi ve 8 yeni birim testi geçti.
+- `npm run test:db`, çalışma veritabanından ayrı geçici PostgreSQL 18.7 örneğinde çalıştırıldı. **2 başarılı, 0 başarısız.** Hash kaydı, ad çakışması, doğru ve yanlış parola ile bulunamayan kullanıcı kontrol edildi. Test kayıtlarının geri alındığı ve adı `_test` ile bitmeyen bir veritabanında yazma yapılmadan komutun durduğu doğrulandı.
+
+### Açık işler ve sıradaki adımlar
+
+- Kayıt ve parola doğrulama sunucu fonksiyonları olarak hazır. TCP kayıt ve giriş komutları, parola aktarımı ve oturum yönetimi ileriki aşamalara bırakıldı.
+- Otomatik testler macOS üzerinde doğrulandı. Windows üzerinde doğrudan çalıştırma bekliyor.
+
+### Proje Takip Özeti
+
+Kullanıcı kayıt ve parola doğrulama servisleri eklendi. Parolalar rastgele salt ile scrypt kullanılarak özetleniyor. PostgreSQL kullanıcı adı çakışmalarını atomik olarak engelliyor. 13 TCP testi, 8 birim testi ve 2 ayrı PostgreSQL entegrasyon testi geçti.
+
+### Hocam sorarsa nasıl açıklarım?
+
+- **Salt ve scrypt.** Salt her kayıtta üretilen rastgele bir değerdir. Aynı parola iki kez kullanılsa bile ayrı salt değerleri farklı hash'ler üretir. Doğrulama sırasında saklanan salt ile aday parolanın hash'i tekrar hesaplanır.
+- **Parametreli SQL ve benzersizlik.** `kullaniciKaydet()`, SQL komutunu ve değerlerini ayrı gönderir. PostgreSQL bir kullanıcı adı ilk kez eklenirken kaydı oluşturur, çakışma varsa `ON CONFLICT DO NOTHING` ile ikinci kaydı atlar.
+- **Doğrulama yanıtı.** `kullaniciDogrula()`, yanlış parola ve bulunamayan kullanıcı için aynı hata mesajını verir. Geçerli biçimdeki aday parola iki durumda da scrypt işleminden geçer. Böylece yanıt ve hesaplama maliyeti hesap varlığını doğrudan ele vermez.
