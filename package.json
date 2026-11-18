@@ -10,7 +10,8 @@
     "start": "node server/server.js",
     "client": "node client/client.js",
     "test": "node --test",
-    "db:init": "node --env-file-if-exists=.env db/init.js"
+    "db:init": "node --env-file-if-exists=.env db/init.js",
+    "test:db": "node --test integration/kullanici-servisi.pg.js"
   },
   "repository": {
     "type": "git",
