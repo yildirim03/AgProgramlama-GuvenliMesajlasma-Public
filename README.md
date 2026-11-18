@@ -1,87 +1,43 @@
 # AgProgramlama-GuvenliMesajlasma
 
+## Hazırlık
+
+Node.js 22.9 veya üzeriyle proje kökünde `npm ci` çalıştır. Sertifika üretimi için `openssl version` komutunun çalıştığını kontrol et.
+
+| İşlem | macOS | Windows PowerShell |
+| --- | --- | --- |
+| Sertifika dizini oluştur | `mkdir -p certs` | `New-Item -ItemType Directory -Force certs` |
+| `.env` henüz yoksa oluştur | `cp .env.example .env` | `Copy-Item .env.example .env` |
+
+Mevcut `.env` dosyasına eksik ayarları `.env.example` üzerinden ekle. Değerleri doğrudan ortam değişkenleriyle de verebilirsin. Git, `.env`, `certs/` ve yaygın özel anahtar uzantılarını yok sayar.
+
 ## TLS ile yerel mesajlaşma
 
-Node.js 22.9 veya üzeriyle `npm ci` çalıştır. Sertifika üretmek için terminalde `openssl version` komutunun çalıştığını kontrol et.
+Aşağıdaki komut macOS ve PowerShell'de çalışır. Şablon, SAN alanına `localhost` DNS adını ve `127.0.0.1` IP adresini ekler. Özel anahtar sunucuda kalır. [OpenSSL req belgeleri](https://docs.openssl.org/3.5/man1/openssl-req/)
 
-1. Proje kökünde yerel sertifika dizinini oluştur.
+```text
+openssl req -x509 -newkey rsa:2048 -sha256 -nodes -days 30 -config tls/localhost.cnf -keyout certs/server-key.pem -out certs/server-cert.pem
+```
 
-   | Sistem | Komut |
-   | --- | --- |
-   | macOS | `mkdir -p certs` |
-   | Windows PowerShell | `New-Item -ItemType Directory -Force certs` |
-
-2. Aynı OpenSSL komutunu macOS terminalinde veya PowerShell'de çalıştır. Örnek ayar, sertifikanın SAN alanına `localhost` DNS adını ve `127.0.0.1` IP adresini yazar.
-
-   ```text
-   openssl req -x509 -newkey rsa:2048 -sha256 -nodes -days 30 -config tls/localhost.cnf -keyout certs/server-key.pem -out certs/server-cert.pem
-   ```
-
-   Özel anahtarı sunucu bilgisayarında tut. `certs/` ve yaygın anahtar uzantıları Git tarafından yok sayılır. [OpenSSL req belgeleri](https://docs.openssl.org/3.5/man1/openssl-req/)
-
-3. Projede `.env` varsa `.env.example` içindeki TLS değişkenlerini ekle. Yeni ayar dosyası için macOS'ta `cp .env.example .env`, PowerShell'de `Copy-Item .env.example .env` kullan. Aynı değerleri doğrudan ortam değişkeni olarak da verebilirsin.
-
-   | Değişken | Varsayılan | Kullanımı |
-   | --- | --- | --- |
-   | `CHAT_BIND_HOST` | `127.0.0.1` | Sunucunun dinlediği ağ adresi |
-   | `CHAT_HOST` | `127.0.0.1` | İstemcinin bağlandığı, sertifikada doğrulanan adres |
-   | `CHAT_PORT` | `3000` | Sunucu ve istemcinin kullandığı port |
-   | `TLS_KEY_FILE` | `certs/server-key.pem` | Sunucunun özel anahtarı |
-   | `TLS_CERT_FILE` | `certs/server-cert.pem` | Sunucu sertifikası ve varsa ara sertifikalar |
-   | `TLS_CA_FILE` | `certs/server-cert.pem` | İstemcinin güvendiği sertifika. Örnek kendi imzalı sertifikada sunucu sertifikasını kullan |
-
-4. Sertifikalar hazır olduğunda [kayıt ve giriş adımlarına](#kayıt-giriş-ve-mesajlaşma) geç.
+| Ayar | Varsayılan | Kullanımı |
+| --- | --- | --- |
+| `CHAT_BIND_HOST` | `127.0.0.1` | Sunucunun dinlediği adres |
+| `CHAT_HOST` | `127.0.0.1` | İstemcinin bağlandığı ve sertifikada doğrulanan adres |
+| `CHAT_PORT` | `3000` | Sunucu ve istemci portu |
+| `TLS_KEY_FILE` | `certs/server-key.pem` | Sunucunun özel anahtarı |
+| `TLS_CERT_FILE` | `certs/server-cert.pem` | Sunucu sertifikası ve varsa ara sertifikalar |
+| `TLS_CA_FILE` | `certs/server-cert.pem` | İstemcinin güvendiği sertifika. Yerel örnekte kendi imzalı sunucu sertifikası kullanılır. |
 
 ### macOS ve Windows arasında bağlantı
 
-Sunucunun yerel ağ adresini `CHAT_BIND_HOST` olarak ayarla. Örneğin sunucunun adresi `192.168.1.20` ise `tls/localhost.cnf` dosyasını `certs/lan.cnf` olarak kopyala, `[addresses]` bölümüne `IP.2 = 192.168.1.20` ekle ve sertifika üretiminde `-config certs/lan.cnf` kullan. DNS adıyla bağlanacaksan o adı bir `DNS` satırına ekle.
-
-İstemcide aynı adresi `CHAT_HOST`, aynı portu `CHAT_PORT` olarak ayarla. İstemciye yalnızca güvenilecek sertifikayı aktar ve `TLS_CA_FILE` ile göster. Aktarılan sertifikanın SHA-256 parmak izini sunucu ile karşılaştırmak için `openssl x509 -in certs/server-cert.pem -noout -fingerprint -sha256` kullanabilirsin. Sunucu güvenlik duvarı, seçilen TCP portuna özel ağdan erişime izin vermeli.
-
-TLS, istemci ile sunucu arasındaki aktarımı korur. Sunucu mesajı okuyup alıcılara yönlendirir. TLS doğrulaması başarısız olursa bağlantı kapanır.
-
-### TLS testleri
-
-`npm test` protokol, TLS, parola ve oturum testlerini çalıştırır. TLS testleri geçici sertifika ve anahtarları Node.js ile bellekte üretir. Gerçek PostgreSQL gerektiren senaryolar ayrı `npm run test:db` komutundadır.
-
-## Kayıt, giriş ve mesajlaşma
-
-Önce TLS sertifikasını ve [yerel PostgreSQL şemasını](#yerel-postgresql-kurulumu) hazırla. Sunucu başlangıçta `users` tablosuna erişimi denetler. Sunucuyu ve istemciyi ayrı terminallerde çalıştır.
-
-```text
-npm start
-npm run client -- Ali
-```
-
-- Yeni hesap için istemci terminaline `/kayit` yaz ve gizli parola istemini tamamla. Kayıt ayrı bir işlemdir. Sonrasında `/giris` yaz ve aynı parolayı gir.
-- Mevcut hesapla doğrudan `/giris` kullan. Parolayı komutun devamına veya kabuk argümanlarına ekleme. Terminalde parola tek satır olarak alınır ve ekranda görünmez.
-- Giriş onayından sonra düz bir satırla herkese, `@Deniz merhaba` ile tek kullanıcıya mesaj gönder. Grup komutları `/grup-olustur ders`, `/grup-katil ders` ve `/grup-mesaj ders merhaba` biçiminde çalışır.
-
-### TLS üzerindeki satır protokolü
-
-Her çerçeve UTF-8 kodlu bir satırdır ve LF veya CRLF ile biter. İstemci satırının üst sınırı satır sonu hariç 8192 bayttır. Kimlik komutunun yükü sırasıyla kullanıcı adı ve parola içeren iki elemanlı bir JSON dizisidir. JSON kaçışları, parola içindeki `|`, çift tırnak, ters eğik çizgi ve satır sonlarını korur. Aşağıdaki değerler yer tutucudur.
-
-```text
-REGISTER|["<kullanıcı adı>","<parola>"]
-LOGIN|["<kullanıcı adı>","<parola>"]
-```
-
-| Yanıt | Anlamı |
-| --- | --- |
-| `REGISTER_OK` | Hesap oluşturuldu. Giriş için ayrı bir `LOGIN` gönder. |
-| `LOGIN_OK` | Oturum açıldı. Sohbet komutları kullanılabilir. |
-| `AUTH_ERROR|<mesaj>` | İstek reddedildi. Süre ve deneme sınırı içinde yeni istek gönderilebilir. |
-| `AUTH_CLOSE|<mesaj>` | Sunucu bağlantıyı kapatıyor. |
-
-Yeni kimlik isteği göndermeden önce öncekinin sonucunu bekle. Eski `JOIN|ad` isteği oturum açmaz ve bağlantı kapatılır. Yanlış parola ve bulunamayan kullanıcı aynı hata mesajını alır. TLS tamamlandıktan sonra giriş için 90 saniye, bağlantı başına 5 kayıt veya giriş denemesi ve kaynak IP başına 60 saniyede 20 deneme vardır. Açık oturumda yeni kimlik çerçevesi bağlantıyı kapatır ve sohbete iletilmez.
-
+1. Sunucunun yerel ağ adresini `CHAT_BIND_HOST` olarak ayarla. Örnek IP `192.168.1.20` ise `tls/localhost.cnf` dosyasını `certs/lan.cnf` olarak kopyala, `[addresses]` bölümüne `IP.2 = 192.168.1.20` ekle ve sertifikayı `-config certs/lan.cnf` ile üret. DNS adıyla bağlanacaksan adı SAN'a bir `DNS` satırı olarak ekle.
+2. İstemcide bu adresi `CHAT_HOST`, aynı portu `CHAT_PORT` olarak ayarla. Yalnızca güvenilecek sertifikayı istemciye aktar ve `TLS_CA_FILE` ile göster. SHA-256 parmak izini sunucuyla karşılaştırmak için `openssl x509 -in certs/server-cert.pem -noout -fingerprint -sha256` kullan.
+3. Sunucu güvenlik duvarında seçilen TCP portuna özel ağdan erişim ver.
 
 ## Yerel PostgreSQL kurulumu
 
-Şema kurulum komutu için Node.js 22.9 veya üzeri gerekir. Normal sunucu kayıt ve giriş için PostgreSQL kullanır. `npm test` bir PostgreSQL sunucusu gerektirmez.
-
-1. [macOS PostgreSQL paketlerinden](https://www.postgresql.org/download/macosx/) veya [Windows PostgreSQL kurucusundan](https://www.postgresql.org/download/windows/) PostgreSQL'i kur ve yerel hizmeti başlat.
-2. Yönetici rolüyle `psql` oturumu aç. Windows'ta Başlat menüsünden **SQL Shell (psql)** açabilirsin. macOS'ta PostgreSQL'in `bin` dizininden `./psql -h 127.0.0.1 -p 5432 -U postgres -d postgres` komutunu kullanabilirsin. Bu örnek kurucunun varsayılan portunu ve yönetici rolünü kullanır. Kurulumda farklı değerler belirlediysen onları gir.
+1. PostgreSQL'i kur ve hizmeti başlat. [macOS paketleri](https://www.postgresql.org/download/macosx/), [Windows kurucusu](https://www.postgresql.org/download/windows/)
+2. Yönetici rolüyle bağlan. Windows'ta Başlat menüsünden **SQL Shell (psql)** aç. macOS'ta PostgreSQL'in `bin` dizininden `./psql -h 127.0.0.1 -p 5432 -U postgres -d postgres` çalıştır. Kurulumda farklı değerler belirlediysen onları kullan.
 
    ```sql
    SET password_encryption = 'scram-sha-256';
@@ -90,40 +46,77 @@ Yeni kimlik isteği göndermeden önce öncekinin sonucunu bekle. Eski `JOIN|ad`
    CREATE DATABASE bsm451_mesajlasma OWNER bsm451_app;
    ```
 
-   `\password` parola belirlemen için ayrı bir istem açar. Yerel TCP bağlantısının `pg_hba.conf` kuralında `scram-sha-256` kullan. [psql belgeleri](https://www.postgresql.org/docs/current/app-psql.html), [PostgreSQL parola doğrulaması](https://www.postgresql.org/docs/current/auth-password.html)
+   `\password` ayrı bir parola istemi açar. Yerel TCP bağlantısının `pg_hba.conf` kuralında `scram-sha-256` kullan. [psql belgeleri](https://www.postgresql.org/docs/current/app-psql.html), [PostgreSQL parola doğrulaması](https://www.postgresql.org/docs/current/auth-password.html)
 
-3. Proje kökünde örnek ayar dosyasını kopyala.
+3. Yerel `.env` dosyasında `PGPASSWORD` değerini doldur. Gerekirse `PGHOST`, `PGPORT`, `PGDATABASE` ve `PGUSER` değerlerini düzenle.
+4. `npm run db:init` ile tabloları ve indeksleri oluştur. Var olan kurulumda da sunucuyu yeniden başlatmadan önce bu komutu çalıştır. `db/e2e-v1.sql` eski satırları koruyan ve tekrar uygulanabilen geçişi içerir. v1 zarfı bulunmayan önceki satırlar teslim kuyruğuna alınmaz.
 
-   | Sistem | Komut |
-   | --- | --- |
-   | macOS | `cp .env.example .env` |
-   | Windows PowerShell | `Copy-Item .env.example .env` |
+## Kayıt, giriş ve mesajlaşma
 
-   `PGPASSWORD` değerini yerel `.env` dosyanda doldur. Gerekiyorsa `PGHOST`, `PGPORT`, `PGDATABASE` ve `PGUSER` değerlerini kendi kurulumuna göre düzenle. Ayarları doğrudan ortam değişkenleriyle de verebilirsin. `.env` Git tarafından yok sayılır.
+TLS, PostgreSQL ve şema geçişi hazırken aşağıdaki komutları ayrı terminallerde çalıştır. Sunucu başlangıçta `users` tablosuna erişimi denetler.
 
-4. Bağımlılıkları yükle ve tabloları oluştur.
+```text
+npm start
+npm run client -- Ali
+```
 
-   ```text
-   npm ci
-   npm run db:init
-   ```
+- İlk kullanımda `/kayit`, ardından `/giris` yaz. Mevcut hesapla doğrudan `/giris` kullan. Parola, tek satırlık gizli istemde girilir. Parolayı komutun devamına veya kabuk argümanlarına ekleme.
+- Girişten ve anahtar kasasını açtıktan sonra düz satırla herkese, `@Deniz merhaba` ile tek kişiye mesaj gönder. Grup komutları `/grup-olustur ders`, `/grup-katil ders` ve `/grup-mesaj ders merhaba` biçiminde çalışır.
 
-   `db:init` mevcut veritabanında tabloları ve indeksi oluşturur. Aynı şemayı ikinci kez uygulayabilirsin. Şema değişiklikleri için ileride ayrı geçiş dosyaları gerekir.
+### Uçtan uca şifreleme ve ilk temas
+
+1. Girişten sonra gizli **anahtar parolası** isteminde hesap parolasından farklı, en az 15 karakterli yerel bir parola gir. İlk açılışta istemci Ed25519 imza ve X25519 şifreleme kimlikleri üretir. Kasa varsayılan olarak ev dizinindeki `.bsm451-mesajlasma` klasöründe bulunur. `CHAT_KEY_DIR` ile ayrı sunucular için farklı yerel profil dizinleri seçebilirsin. Bir kasayı aynı anda tek istemci kullanmalı. Kasa scrypt ve AES-256-GCM ile korunur.
+2. `/anahtar` kendi parmak izini gösterir. Karşı tarafın kendi ekranından okuduğu izi telefon veya yüz yüze görüşme gibi ayrı bir kanaldan doğrula. `/anahtar Deniz` dizindeki adayı gösterir. Doğrulanan izi `/guven Deniz <64-haneli-iz>` ile kaydet. İki taraf da birbirini doğrular. Bilinmeyen veya değişen anahtar mesaj göndermeyi ve teslim onayını durdurur. Sunucu kaydedilmiş açık anahtarın oturum içinden değiştirilmesini reddeder.
+3. Şifrelenen sohbet metni en fazla 8192 UTF-8 baytıdır. Her gönderim en çok 32 alıcıya gider. Broadcast, anahtarını yayımlamış çevrimiçi hesaplara gider. Özel mesaj çevrimdışı hesaba da gidebilir, ancak alıcının açık anahtarını en az bir kez yayımlamış olması gerekir.
+
+Grup üyeliği hesaba bağlıdır ve yeniden bağlanınca korunur. `/grup-uyeler ders` dizindeki alıcıları ve güven durumlarını gösterir. `/grup-ayril ders` üyeliği kaldırır. Eski üye listesiyle hazırlanmış yeni gönderim reddedilir. Yeni üyeye geçmiş zarflar açılmaz. Ayrılan üyenin önceden kendisine şifrelenmiş mesajları erişilebilir kalır.
+
+### Çevrimdışı teslim ve tekrar
+
+Sunucu çevrimiçi alıcılar için de şifreli zarfı önce `offline_messages` tablosuna yazar. SHA-256, açık metnin değil imzalı zarfın hash'idir. Alıcının yeniden bağlantıda kasasını açması bekleyen mesajları getirir. İstemci, zarfı doğruladıktan ve yerel kasaya kaydettikten sonra teslim onayı verir. Onay kaybolursa aynı zarf yeniden gelir ve ikinci kez ekrana basılmaz.
+
+- `/bekleyen` alımı yeniden dener. `/gecmis` yerel alım geçmişini açar. `/gecmis-temizle` görüntülenen içeriği temizler, tekrar teslim kontrollerini tutar.
+- `/giden` kabul onayı bekleyen yerel gönderileri gösterir. İstemci yeniden bağlandığında aynı zarf kimlikleriyle tekrar dener. Elle `/giden-dene` kullanabilirsin. Grup listesi değiştiyse mesajı yeni alıcı listesiyle yeniden hazırla. `/giden-sil <kimlik>` yalnız yerel bekleyen kopyayı kaldırır.
+
+### Koruma sınırları
+
+- Her alıcı için geçici X25519 anahtarı, HKDF-SHA-256 ve AES-256-GCM kullanılır. Ed25519 imzası göndereni, alıcıyı, grup bilgisini ve zarfı bağlar. Sunucu yalnız açık anahtarları, yönlendirme bilgilerini ve şifreli zarfları saklar. Özel anahtarlar ve kasa parolası istemcide kalır. İmzasız sunucu metni sohbetten ayrı bildirim olarak gösterilir.
+- Sunucu hesapları, grupları, alıcı listesini, zamanı ve boyutu görür. Teslimi geciktirebilir veya kendi yönettiği grup listesinde yanlış bir alıcı gösterebilir. Grup yönlendirmesi sunucuya bağlıdır. İstemci yalnız önceden doğrulanmış alıcılara şifreler. Parmak izini aynı sunucu üzerinden karşılaştırmak ilk temas saldırısını önlemez.
+- Alıcının uzun ömürlü X25519 anahtarı ele geçirilirse geçmiş zarflar açılabilir. Uç cihazın ele geçirilmesine karşı koruma ve ileri gizlilik yoktur. Otomatik anahtar rotasyonu ve çoklu cihaz eşitlemesi uygulanmadı. Kasa dosyasının ve parolasının kaybı geçmiş mesajlara erişimi engeller.
+
+### TLS üzerindeki satır protokolü
+
+Çerçeveler UTF-8 kodludur ve LF veya CRLF ile biter. Kimlik satırı sınırı 8192 bayt, oturum sonrası `E2E|` satırı sınırı 384 KiB'dir. Sınırlara satır sonu dahil değildir. Kimlik yükü, kullanıcı adı ve paroladan oluşan iki elemanlı JSON dizisidir. JSON kaçışları ayraç, çift tırnak, ters eğik çizgi ve satır sonlarını korur.
+
+```text
+REGISTER|["<kullanıcı adı>","<parola>"]
+LOGIN|["<kullanıcı adı>","<parola>"]
+```
+
+| Yanıt | Anlamı |
+| --- | --- |
+| `REGISTER_OK` | Hesap oluşturuldu. Ayrı bir `LOGIN` gönder. |
+| `LOGIN_OK` | Oturum açıldı. Sohbet komutları kullanılabilir. |
+| `AUTH_ERROR|<mesaj>` | İstek reddedildi. Kalan süre ve deneme hakkıyla tekrar dene. |
+| `AUTH_CLOSE|<mesaj>` | Sunucu bağlantıyı kapatıyor. |
+
+Kimlik isteklerini sırayla gönder. Yanlış parola ve bulunamayan kullanıcı aynı yanıtı alır. TLS sonrası giriş süresi 90 saniye, kayıt ve giriş için deneme sınırı bağlantı başına 5 ve kaynak IP başına 60 saniyede 20'dir. Eski `JOIN|ad` veya açık oturumda yeni bir kimlik isteği bağlantıyı kapatır ve sohbete iletilmez.
+
+Oturum sonrası `E2E|[istekNo, işlem, ...alanlar]` kullanılır. `sonuc` ve `hata` yanıtları istek numarasını taşır. Sunucunun `bekleyen` bildirimi alımı tetikler. Başlıca işlemler `anahtar-yayimla`, `anahtar-bul`, `hedefler`, `grup`, `gonder`, `bekleyen` ve `teslim`dir. `gonder` tür, hedef, grup sürümü ve zarfları alır. `teslim` zarf kimliği ve SHA-256 hash ile yalnız oturum sahibine ait satırı onaylar.
 
 ## Veritabanı kapsamı
 
-- `users` tablosu kullanıcı kimliği, benzersiz kullanıcı adı, parola hash'i ve oluşturulma zamanını tutmak için hazırlandı.
-- `offline_messages` tablosu gönderen ve alıcı kimliklerini, tarihleri ve önceden şifrelenmiş yük için `ciphertext`, `nonce`, `auth_tag` ve `encryption_version` alanlarını tanımlar. PostgreSQL veri tipini ve kısıtları denetler. İçeriğin gerçekten şifrelenmiş olmasını ileride uygulama sağlamalıdır.
-
-PostgreSQL, TLS üzerinden gelen kayıt ve girişte kullanılır. Sohbet mesajları veritabanına yazılmaz. Çevrimdışı teslimat ve uçtan uca şifreleme sonraki aşamalara bırakıldı.
+- Normal bağlantılar TLS 1.2 veya üzerini kullanır. Sertifika veya adres doğrulaması başarısızsa TLS bağlantısı kapanır. TLS, istemci ile sunucu arasındaki aktarımı korur. Sohbet satırları yalnız E2E zarfı olarak kabul edilir.
+- `users` tablosu kullanıcı kimliğini, benzersiz kullanıcı adını, parola hash'ini ve oluşturulma zamanını tutar. Hesap parolası yerine salt ile türetilmiş scrypt özeti tutulur.
+- `offline_messages` zarf kimliği, gönderen, alıcı, zaman, sürüm, şifreli içerik, nonce, etiket, imza ve SHA-256 hash tutar. `user_public_keys` anahtar dizini, `chat_groups` ve `chat_group_members` üyelik verileridir.
 
 ## Sunucu tarafı kullanıcı servisi
 
-`server/kullanici-servisi.js` dosyasındaki `kullaniciServisiOlustur(havuz)`, bir `pg` havuzu veya istemcisi alır. `kullaniciKaydet(ad, parola)` kullanıcıyı ekler. `kullaniciDogrula(ad, parola)` aday parolayı denetler. İki işlev de başarı durumunda kullanıcı kimliğini, adını ve kayıt tarihini döndürür.
+`server/kullanici-servisi.js` içindeki `kullaniciServisiOlustur(havuz)`, bir `pg` havuzu veya istemcisi alır. `kullaniciKaydet(ad, parola)` hesap oluşturur. `kullaniciDogrula(ad, parola)` aday parolayı denetler. Başarılı yanıtlar kimlik, kullanıcı adı ve kayıt tarihi içerir.
 
-Kayıt parolası en az 15 Unicode kod noktası ve en fazla 1024 UTF-8 baytı olmalıdır. Özet alanı `scrypt-v1$<salt>$<hash>` biçimindedir. Yanlış parola ve bulunamayan kullanıcı aynı doğrulama sonucunu alır.
+Kayıt parolası en az 10 Unicode kod noktası ve en fazla 1024 UTF-8 baytı olmalıdır. Saklanan değer `scrypt-v1$<salt>$<hash>` biçimindedir.
 
-### Kimlik servisi testleri
+## Testler
 
-- `npm test`, TCP protokolü, TLS bağlantısı ve kimlik servisi birim testlerini çalıştırır. PostgreSQL gerektirmez.
-- `npm run test:db`, gerçek PostgreSQL gerektirir. Adı `_test` ile biten ayrı bir veritabanında `npm run db:init` ile şemayı kur. `TEST_DATABASE_URL` ortam değişkenini bu veritabanının bağlantı adresine ayarla ve entegrasyon testlerini çalıştır. Testler her senaryonun sonunda oluşturdukları sentetik kayıtları geri alır.
+- `npm test` protokol, TLS ve kimlik testlerini çalıştırır. PostgreSQL sunucusu gerekmez. Test sertifikaları ve anahtarları Node.js ile bellekte üretilir.
+- `npm run test:db` gerçek PostgreSQL gerektirir. Adı `_test` ile biten ayrı bir veritabanında `npm run db:init` çalıştır, `TEST_DATABASE_URL` ile bu veritabanını göster ve testleri başlat. Senaryolar sentetik kayıtları geri alır veya yalnız oluşturdukları kimlikleri temizler.

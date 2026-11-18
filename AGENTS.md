@@ -1,15 +1,8 @@
 # Proje talimatları
 
-- Yeni veya güncellenen önemli fonksiyonlara kısa, anlaşılır Türkçe yorumlar yaz. Fonksiyonun amacını ve açıklama gerektiren parametrelerini belirt.
-- TCP protokolü, bağlantı yönetimi ve testlerde açıklama gerektiren kararların nedenini yaz. Koddan doğrudan anlaşılan işlemleri yorumda tekrarlama.
-- Kodun davranışı değiştiğinde ilgili yorumları da güncelle.
-
-## Geliştirme günlüğü ve görev kapanışı
-
-- Her önemli geliştirme, hata düzeltmesi, test veya dokümantasyon görevinin sonunda `docs/GELISTIRME_GUNLUGU.md` dosyasına Türkçe bir kayıt ekle. Önceki kayıtları koru.
-- Her kayıtta tarihi (`YYYY-MM-DD`), görev adını ve ilgili Git dalını belirt. Değişen dosyaları ve etkilerini, eklenen fonksiyonları ve amaçlarını, çalıştırılan test komutlarını ve sonuçlarını, kalan işleri ve sıradaki adımları açıkla.
-- Bilinen hataları, eksik testleri ve tamamlanmamış özellikleri açıkça kaydet. Yapılmayan veya doğrulanamayan işlemleri belirt. Önceki test sonuçları ile bu görevde alınan sonuçları ayırt et.
-- Her görevin sonunda hem günlük kaydında hem kullanıcıya verilen sonuç yanıtında **Proje Takip Özeti** başlığıyla kısa bir rapor hazırla. Raporda dalı, değişiklikleri, test durumunu ve açık işleri özetle.
-- Her görev kaydına ve sonuç yanıtına **Hocam sorarsa nasıl açıklarım?** bölümü ekle. Görevle ilgili önemli teknik kavramları ve fonksiyonları sade Türkçeyle, ne işe yaradıklarını ve neden kullanıldıklarını anlatarak açıkla.
-- Günlüğe veya takip özetine parola, erişim belirteci, özel anahtar ya da başka gizli bilgi yazma.
-- Proje dosyalarında, günlüklerde, kod yorumlarında ve raporlarda herhangi bir yapay zekâ aracının özel adını kullanma.
+- İlgili kaynakları incele. Geçmiş gerekirse günlüğün ilgili veya son kaydına bak.
+- Mevcut davranışı ve güvenlik kontrollerini koru. Proje içeriğine gizli bilgi veya yapay zekâ araçlarının özel adlarını yazma.
+- Önemli fonksiyonların amacını, gerekli parametreleri ve kararların nedenini kısa Türkçe yorumlarla açıkla. Davranış değişirse yorumu güncelle. Koddan anlaşılanı tekrarlama.
+- İlgili testleri çalıştır. Gerçek sonuçları, çalıştırılmayan testleri ve doğrulanmamış noktaları belirt. Geçmiş sonuçları ayrı tut.
+- Önemli görevleri [günlüğe](docs/GELISTIRME_GUNLUGU.md) kısa şablonla Türkçe ekle. Eski kayıtları koru.
+- Son yanıtta **Proje Takip Özeti** ve **Hocam sorarsa nasıl açıklarım?** bölümlerini kısa tut. Testleri ve açık işleri belirt, ayrıntılar için README'ye veya kod yorumlarına yönlendir.

@@ -36,8 +36,9 @@ test("Kayıt oturum açmaz ve JSON paroladaki ayraçları ve satır sonlarını 
   await istemci.oku(KIMLIK_HATASI + GECERSIZ_KIMLIK);
   istemci.yaz(kimlikSatiri("LOGIN", "Çağrı", parola));
   await istemci.oku(GIRIS_ONAYI);
+  await istemci.hazirla("Çağrı");
 
-  istemci.yaz("/grup-olustur ders\n");
+  await istemci.sohbet("/grup-olustur ders");
   await istemci.oku("ders grubu oluşturuldu.");
 });
 
@@ -114,7 +115,7 @@ test("Oturum açıkken kimlik çerçeveleri sohbete sızmaz", testAyarlari, asyn
   await ali.kapandi;
 
   const yeniOturum = await katil(t, port, "Ali");
-  yeniOturum.yaz("güvenli yayın\n");
+  await yeniOturum.sohbet("güvenli yayın");
   await deniz.oku("Ali: güvenli yayın");
 });
 

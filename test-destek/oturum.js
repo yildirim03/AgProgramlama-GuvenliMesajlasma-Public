@@ -4,12 +4,17 @@ const readline = require("node:readline");
 const { PassThrough } = require("node:stream");
 const tls = require("node:tls");
 const { istemciBaslat } = require("../client/client");
-const { kullaniciAdiniDogrula, GIRIS_ONAYI } = require("../protocol");
+const { kullaniciAdiniDogrula, GIRIS_ONAYI, satirOkuyucu } = require("../protocol");
+const { protokolOlustur, sifreliOturumOlustur } = require("../client/sifreli-oturum");
+const { demetOlustur, demetiDogrula, kimlikOlustur } = require("../e2e/kriptografi");
+const { E2E_ONEK, E2E_SATIR_SINIRI } = require("../e2e/tasima");
+const { bellekDeposuOlustur } = require("./mesaj-deposu");
 const { sunucuOlustur } = require("../server/server");
 const { testSertifikasiOlustur } = require("./sertifika");
 
 const sertifika = testSertifikasiOlustur();
 const testParolasi = "  Sentetik | \"🔑\" test parolası  ";
+const testKasaParolasi = "sentetik ayrı anahtar parolası";
 const varsayilanAdlar = ["Ali", "Selin", "Deniz", "Işıl", "Sonraki", "Çağrı", "Ece", "Can", "Ada", "a".repeat(32)];
 
 // Yalnızca depolama bellektedir. TLS, komut ayrıştırma ve oturum denetimi uygulamadakiyle aynıdır.
@@ -30,8 +35,26 @@ function bellekServisiOlustur(adlar = varsayilanAdlar) {
   };
 }
 
+const testKimlikleri = new Map();
+
+function testKimligi(ad) {
+  if (!testKimlikleri.has(ad)) testKimlikleri.set(ad, kimlikOlustur());
+  return testKimlikleri.get(ad);
+}
+
+function bellekKasaAc(ad, guvenliAdlar = varsayilanAdlar) {
+  const kimlik = testKimligi(ad);
+  const durum = {
+    guven: guvenliAdlar.map((hesap) => [hesap, demetiDogrula(demetOlustur(hesap, testKimligi(hesap))).parmakIzi]),
+    gelen: [], giden: [],
+  };
+  return { kimlik, oku: () => durum, guncelle: async (islem) => islem(durum), async kapat() {} };
+}
+
 function testSunucusu(ayar = {}) {
-  return sunucuOlustur({ ...sertifika, kullaniciServisi: bellekServisiOlustur(), ...ayar });
+  return sunucuOlustur({
+    ...sertifika, kullaniciServisi: bellekServisiOlustur(), mesajDeposu: bellekDeposuOlustur(), ...ayar,
+  });
 }
 
 // Kapanışta el sıkışması devam eden soketler de serbest bırakılır.
@@ -56,7 +79,8 @@ function satirlariOku(giris) {
   return async (beklenen) => {
     const { value, done } = await satirlar.next();
     assert.equal(done, false, "Beklenen satır gelmeden akış kapandı.");
-    if (beklenen instanceof RegExp) assert.match(value, beklenen);
+    if (typeof beklenen === "function") beklenen(value);
+    else if (beklenen instanceof RegExp) assert.match(value, beklenen);
     else assert.equal(value, beklenen);
   };
 }
@@ -68,16 +92,37 @@ function kimlikSatiri(komut, ad, parola = testParolasi) {
 async function baglan(t, port) {
   const socket = tls.connect({ host: "127.0.0.1", port, ca: sertifika.cert });
   const kapandi = new Promise((resolve) => socket.once("close", resolve));
-  const oku = satirlariOku(socket);
+  const cikis = new PassThrough();
+  const oku = satirlariOku(cikis);
+  const yaz = (satir) => cikis.write(satir + "\n");
+  let oturum;
+  const protokol = protokolOlustur(socket, () => { void oturum?.bekleyenleriAl().catch(() => {}); });
+  socket.on("close", () => protokol.kapat());
+  socket.setEncoding("utf8");
+  socket.on("data", satirOkuyucu(16384, (satir) => {
+    if (!protokol.oku(satir)) yaz(satir);
+  }, () => socket.destroy(), { onek: E2E_ONEK, sinir: E2E_SATIR_SINIRI }));
   t.after(() => socket.destroy());
   await once(socket, "secureConnect");
-  return { socket, oku, kapandi, yaz: (veri) => socket.write(veri) };
+  return {
+    socket, oku, kapandi, yaz: (veri) => socket.write(veri), iste: protokol.iste,
+    async hazirla(ad, kasa = bellekKasaAc(ad)) {
+      oturum = sifreliOturumOlustur({ ad, kasa, yaz, iste: protokol.iste });
+      await oturum.baslat();
+      await oku("Şifreli oturum hazır.");
+      await oku(/^Parmak izin /);
+    },
+    async sohbet(satir) {
+      try { await oturum.komut(satir); } catch (hata) { yaz(hata.message); }
+    },
+  };
 }
 
-async function katil(t, port, ad) {
+async function katil(t, port, ad, kasa) {
   const istemci = await baglan(t, port);
   istemci.yaz(kimlikSatiri("LOGIN", ad));
   await istemci.oku(GIRIS_ONAYI);
+  await istemci.hazirla(ad, kasa);
   return istemci;
 }
 
@@ -85,12 +130,14 @@ function terminalIstemcisi(t, ad, ayarlar) {
   const giris = new PassThrough();
   const cikis = new PassThrough();
   const hataCikisi = new PassThrough();
-  const sonuc = istemciBaslat(ad, { ca: sertifika.cert, ...ayarlar, giris, cikis, hataCikisi });
+  const sonuc = istemciBaslat(ad, {
+    ca: sertifika.cert, kasaAc: async (hesap) => bellekKasaAc(hesap), ...ayarlar, giris, cikis, hataCikisi,
+  });
   t.after(() => giris.end());
   return { giris, cikis, hataCikisi, sonuc };
 }
 
 module.exports = {
-  sertifika, testParolasi, bellekServisiOlustur, testSunucusu, dinle, satirlariOku, kimlikSatiri,
-  baglan, katil, terminalIstemcisi,
+  sertifika, testParolasi, testKasaParolasi, bellekServisiOlustur, testSunucusu, dinle, satirlariOku, kimlikSatiri,
+  baglan, katil, terminalIstemcisi, testKimligi, bellekKasaAc,
 };

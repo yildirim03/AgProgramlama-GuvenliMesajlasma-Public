@@ -8,7 +8,7 @@ const path = require("node:path");
 const { test } = require("node:test");
 const { testSertifikasiOlustur } = require("../test-destek/sertifika");
 const {
-  sertifika, testParolasi, testSunucusu, dinle, kimlikSatiri, satirlariOku, terminalIstemcisi,
+  sertifika, testParolasi, testKasaParolasi, testSunucusu, dinle, kimlikSatiri, satirlariOku, terminalIstemcisi,
 } = require("../test-destek/oturum");
 
 const tlsTesti = { timeout: 8000 };
@@ -31,15 +31,21 @@ test("Güvenilen sertifika ile localhost ve 127.0.0.1 üzerinden mesajlaşılır
   await denizdenOku("Parola: ");
   await alidenOku("Ali olarak sunucuya katıldın.");
   await denizdenOku("Deniz olarak sunucuya katıldın.");
+  for (const [istemci, oku] of [[ali, alidenOku], [deniz, denizdenOku]]) {
+    istemci.giris.write(`${testKasaParolasi}\n`);
+    await oku("Anahtar parolası: ");
+    await oku("Şifreli oturum hazır.");
+    await oku(/^Parmak izin /);
+  }
   ali.giris.write("herkese selam\n");
   await denizdenOku("Ali: herkese selam");
   deniz.giris.write("@Ali özel selam\n");
   await alidenOku("[Özel] Deniz: özel selam");
 
   ali.giris.write("/grup-olustur ders\n");
-  await alidenOku("ders grubu oluşturuldu.");
+  await alidenOku("Sunucu bildirimi: ders grubu oluşturuldu.");
   deniz.giris.write("/grup-katil ders\n");
-  await denizdenOku("ders grubuna katıldın.");
+  await denizdenOku("Sunucu bildirimi: ders grubuna katıldın.");
   ali.giris.write("/grup-mesaj ders grup selamı\n");
   await denizdenOku("[ders] Ali: grup selamı");
 
