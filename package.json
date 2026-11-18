@@ -9,6 +9,7 @@
   "scripts": {
     "start": "node --env-file-if-exists=.env server/server.js",
     "client": "node --env-file-if-exists=.env client/client.js",
+    "ui": "node --env-file-if-exists=.env web/kopru.js",
     "test": "node --test",
     "db:init": "node --env-file-if-exists=.env db/init.js",
     "test:db": "node --test integration/kullanici-servisi.pg.js integration/e2e.pg.js"

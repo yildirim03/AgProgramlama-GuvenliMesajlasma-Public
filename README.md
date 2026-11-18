@@ -111,6 +111,14 @@ Kimlik isteklerini sırayla gönder. Yanlış parola ve bulunamayan kullanıcı 
 
 Oturum sonrası `E2E|[istekNo, işlem, ...alanlar]` kullanılır. `sonuc` ve `hata` yanıtları istek numarasını taşır. Sunucunun `bekleyen` bildirimi alımı tetikler. Başlıca işlemler `anahtar-yayimla`, `anahtar-bul`, `hedefler`, `grup`, `gonder`, `bekleyen` ve `teslim`dir. `gonder` tür, hedef, grup sürümü ve zarfları alır. `teslim` zarf kimliği ve SHA-256 hash ile yalnız oturum sahibine ait satırı onaylar.
 
+## Yerel web arayüzü
+
+TLS sohbet sunucusunu `npm start` ile başlat. Aynı projede ayrı bir terminalde `npm run ui` çalıştır ve tarayıcının adres çubuğuna `http://127.0.0.1:8787` yaz. Gerekirse `.env` içinde `WEB_PORT` değerini değiştir. Köprü `CHAT_HOST`, `CHAT_PORT`, `TLS_CA_FILE` ve `CHAT_KEY_DIR` için terminal istemcisinin ayarlarını kullanır.
+
+Giriş yaptıktan sonra kasa parolasını gir. **Yeni sohbet** ile bir kullanıcı seç, parmak izini ayrı bir kanaldan karşılaştır ve doğrula. Karşı taraf da senin izini doğrulamalı. Birebir sohbet geçmişi mevcut şifreli kasadan okunur. Web'den gönderilen yeni mesajlar da kasaya kaydedilir. Bekleyen mesajlar yeniden girişte kasa açılınca alınır. Terminal ve web istemcisinde aynı hesabı ve kasayı eşzamanlı açma.
+
+Tarayıcı, mesaj metnini ve kasa parolasını yalnızca bu cihazdaki `127.0.0.1` köprüsüne iletir. Köprü, sohbet sunucusunun sertifikasını TLS el sıkışmasında doğrular. Özel anahtarlar ve kasa parolası köprüden merkezi sunucuya gitmez. Oturum bilgisi köprü belleğindedir. Tarayıcıda oturum çerezi kullanılır ve hassas veriler tarayıcı depolamasına yazılmaz. İşlem yapılmayan oturum 20 dakika sonra kapanır. Köprüyü ağ üzerinden yayımlama.
+
 ## Veritabanı kapsamı
 
 - `users` tablosu kullanıcı kimliğini, benzersiz kullanıcı adını, parola hash'ini ve oluşturulma zamanını tutar. Hesap parolası yerine salt ile türetilmiş scrypt özeti tutulur.
@@ -124,5 +132,5 @@ Kayıt parolası en az 10 Unicode kod noktası ve en fazla 1024 UTF-8 baytı olm
 
 ## Testler
 
-- `npm test` protokol, TLS, kimlik, E2E ve çevrimdışı teslim testlerini çalıştırır. PostgreSQL sunucusu gerekmez. Test sertifikaları ve anahtarları Node.js ile bellekte üretilir.
+- `npm test` protokol, TLS, kimlik, E2E, çevrimdışı teslim ve yerel web köprüsü testlerini çalıştırır. PostgreSQL sunucusu gerekmez. Test sertifikaları ve anahtarları Node.js ile bellekte üretilir.
 - `npm run test:db` ayrı bir PostgreSQL test veritabanı gerektirir. Önce `PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD` ve `PGDATABASE` ayarlarının test ortamını gösterdiğini doğrula. Adı `_test` ile biten veritabanında `npm run db:init` çalıştır. Ardından `TEST_DATABASE_URL` ile aynı test veritabanını göster ve testleri başlat.
