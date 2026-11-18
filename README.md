@@ -30,7 +30,7 @@ Node.js 22.9 veya üzeriyle `npm ci` çalıştır. Sertifika üretmek için term
    | `TLS_CERT_FILE` | `certs/server-cert.pem` | Sunucu sertifikası ve varsa ara sertifikalar |
    | `TLS_CA_FILE` | `certs/server-cert.pem` | İstemcinin güvendiği sertifika. Örnek kendi imzalı sertifikada sunucu sertifikasını kullan |
 
-4. Sunucu için bir terminalde `npm start`, istemci için ayrı bir terminalde `npm run client -- Ali` çalıştır. Başka bir istemci farklı bir kullanıcı adıyla katılabilir.
+4. Sertifikalar hazır olduğunda [kayıt ve giriş adımlarına](#kayıt-giriş-ve-mesajlaşma) geç.
 
 ### macOS ve Windows arasında bağlantı
 
@@ -42,11 +42,43 @@ TLS, istemci ile sunucu arasındaki aktarımı korur. Sunucu mesajı okuyup alı
 
 ### TLS testleri
 
-`npm test` mevcut 21 testi ve TLS testlerini çalıştırır. TLS senaryoları geçici sertifikaları OpenSSL ile üretir. OpenSSL komutu bulunamazsa sertifika gerektiren beş senaryo atlanır. OpenSSL yolunu `OPENSSL_BIN` ile verebilirsin. Yerel protokol testleri açık TCP taşımasını doğrudan test kodundan seçer.
+`npm test` protokol, TLS, parola ve oturum testlerini çalıştırır. TLS testleri geçici sertifika ve anahtarları Node.js ile bellekte üretir. Gerçek PostgreSQL gerektiren senaryolar ayrı `npm run test:db` komutundadır.
+
+## Kayıt, giriş ve mesajlaşma
+
+Önce TLS sertifikasını ve [yerel PostgreSQL şemasını](#yerel-postgresql-kurulumu) hazırla. Sunucu başlangıçta `users` tablosuna erişimi denetler. Sunucuyu ve istemciyi ayrı terminallerde çalıştır.
+
+```text
+npm start
+npm run client -- Ali
+```
+
+- Yeni hesap için istemci terminaline `/kayit` yaz ve gizli parola istemini tamamla. Kayıt ayrı bir işlemdir. Sonrasında `/giris` yaz ve aynı parolayı gir.
+- Mevcut hesapla doğrudan `/giris` kullan. Parolayı komutun devamına veya kabuk argümanlarına ekleme. Terminalde parola tek satır olarak alınır ve ekranda görünmez.
+- Giriş onayından sonra düz bir satırla herkese, `@Deniz merhaba` ile tek kullanıcıya mesaj gönder. Grup komutları `/grup-olustur ders`, `/grup-katil ders` ve `/grup-mesaj ders merhaba` biçiminde çalışır.
+
+### TLS üzerindeki satır protokolü
+
+Her çerçeve UTF-8 kodlu bir satırdır ve LF veya CRLF ile biter. İstemci satırının üst sınırı satır sonu hariç 8192 bayttır. Kimlik komutunun yükü sırasıyla kullanıcı adı ve parola içeren iki elemanlı bir JSON dizisidir. JSON kaçışları, parola içindeki `|`, çift tırnak, ters eğik çizgi ve satır sonlarını korur. Aşağıdaki değerler yer tutucudur.
+
+```text
+REGISTER|["<kullanıcı adı>","<parola>"]
+LOGIN|["<kullanıcı adı>","<parola>"]
+```
+
+| Yanıt | Anlamı |
+| --- | --- |
+| `REGISTER_OK` | Hesap oluşturuldu. Giriş için ayrı bir `LOGIN` gönder. |
+| `LOGIN_OK` | Oturum açıldı. Sohbet komutları kullanılabilir. |
+| `AUTH_ERROR|<mesaj>` | İstek reddedildi. Süre ve deneme sınırı içinde yeni istek gönderilebilir. |
+| `AUTH_CLOSE|<mesaj>` | Sunucu bağlantıyı kapatıyor. |
+
+Yeni kimlik isteği göndermeden önce öncekinin sonucunu bekle. Eski `JOIN|ad` isteği oturum açmaz ve bağlantı kapatılır. Yanlış parola ve bulunamayan kullanıcı aynı hata mesajını alır. TLS tamamlandıktan sonra giriş için 90 saniye, bağlantı başına 5 kayıt veya giriş denemesi ve kaynak IP başına 60 saniyede 20 deneme vardır. Açık oturumda yeni kimlik çerçevesi bağlantıyı kapatır ve sohbete iletilmez.
+
 
 ## Yerel PostgreSQL kurulumu
 
-Şema kurulum komutu için Node.js 22.9 veya üzeri gerekir. TCP uygulamasını ve `npm test` komutunu PostgreSQL olmadan da çalıştırabilirsin.
+Şema kurulum komutu için Node.js 22.9 veya üzeri gerekir. Normal sunucu kayıt ve giriş için PostgreSQL kullanır. `npm test` bir PostgreSQL sunucusu gerektirmez.
 
 1. [macOS PostgreSQL paketlerinden](https://www.postgresql.org/download/macosx/) veya [Windows PostgreSQL kurucusundan](https://www.postgresql.org/download/windows/) PostgreSQL'i kur ve yerel hizmeti başlat.
 2. Yönetici rolüyle `psql` oturumu aç. Windows'ta Başlat menüsünden **SQL Shell (psql)** açabilirsin. macOS'ta PostgreSQL'in `bin` dizininden `./psql -h 127.0.0.1 -p 5432 -U postgres -d postgres` komutunu kullanabilirsin. Bu örnek kurucunun varsayılan portunu ve yönetici rolünü kullanır. Kurulumda farklı değerler belirlediysen onları gir.
@@ -83,7 +115,7 @@ TLS, istemci ile sunucu arasındaki aktarımı korur. Sunucu mesajı okuyup alı
 - `users` tablosu kullanıcı kimliği, benzersiz kullanıcı adı, parola hash'i ve oluşturulma zamanını tutmak için hazırlandı.
 - `offline_messages` tablosu gönderen ve alıcı kimliklerini, tarihleri ve önceden şifrelenmiş yük için `ciphertext`, `nonce`, `auth_tag` ve `encryption_version` alanlarını tanımlar. PostgreSQL veri tipini ve kısıtları denetler. İçeriğin gerçekten şifrelenmiş olmasını ileride uygulama sağlamalıdır.
 
-TCP mesaj akışı veritabanına yazmıyor. TCP üzerinden kayıt ve giriş, çevrimdışı teslimat ve uçtan uca şifreleme sonraki geliştirmelerin konusu.
+PostgreSQL, TLS üzerinden gelen kayıt ve girişte kullanılır. Sohbet mesajları veritabanına yazılmaz. Çevrimdışı teslimat ve uçtan uca şifreleme sonraki aşamalara bırakıldı.
 
 ## Sunucu tarafı kullanıcı servisi
 

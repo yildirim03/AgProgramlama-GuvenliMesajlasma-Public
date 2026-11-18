@@ -3,6 +3,8 @@ const { randomBytes } = require("node:crypto");
 const { test } = require("node:test");
 const { Client } = require("pg");
 const { kullaniciServisiOlustur } = require("../server/kullanici-servisi");
+const { baglan, dinle, kimlikSatiri, testSunucusu } = require("../test-destek/oturum");
+const { GECERSIZ_KIMLIK, GIRIS_ONAYI, KAYIT_ONAYI, KIMLIK_HATASI } = require("../protocol");
 
 const testParolasi = "sentetik kullanıcı parolası";
 const testAyarlari = { timeout: 15000 };
@@ -64,5 +66,28 @@ test("PostgreSQL: doğru parola geçer, yanlış parola ve eksik kullanıcı ayn
     const yanlis = await servis.kullaniciDogrula(ad, "başka bir sentetik parola");
     assert.equal(yanlis.kod, "GECERSIZ_KIMLIK");
     assert.deepEqual(await servis.kullaniciDogrula(`Eksik_${ek}`, testParolasi), yanlis);
+  });
+});
+
+test("PostgreSQL ve TLS: satır protokolü ile kayıt, doğrulama ve mesajlaşma", testAyarlari, async (t) => {
+  await testIslemi(async (istemci, servis) => {
+    const { port } = await dinle(t, testSunucusu({ kullaniciServisi: servis }));
+    const ek = randomBytes(8).toString("hex");
+    const ad = `TLS_${ek}`;
+    const baglanti = await baglan(t, port);
+    baglanti.yaz(kimlikSatiri("REGISTER", ad, testParolasi));
+    await baglanti.oku(KAYIT_ONAYI);
+    baglanti.yaz(kimlikSatiri("LOGIN", ad, "yanlış sentetik parola"));
+    await baglanti.oku(KIMLIK_HATASI + GECERSIZ_KIMLIK);
+    baglanti.yaz(kimlikSatiri("LOGIN", ad, testParolasi));
+    await baglanti.oku(GIRIS_ONAYI);
+    baglanti.yaz(`@${ad} TLS ve PostgreSQL hazır\n`);
+    await baglanti.oku(`[Özel] ${ad}: TLS ve PostgreSQL hazır`);
+
+    const { rows } = await istemci.query("SELECT password_hash FROM public.users WHERE username = $1", [ad]);
+    assert.match(rows[0].password_hash, /^scrypt-v1\$/);
+    assert.equal(rows[0].password_hash.includes(testParolasi), false);
+    baglanti.socket.end();
+    await baglanti.kapandi;
   });
 });

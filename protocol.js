@@ -1,8 +1,14 @@
 const ISTEMCI_SATIR_SINIRI = 8 * 1024;
 const SUNUCU_SATIR_SINIRI = 16 * 1024;
-const JOIN_BEKLEME_MS = 10_000;
-const JOIN_ONAYI = "JOIN_OK";
-const JOIN_RED = "JOIN_ERROR|";
+const PAROLA_EN_COK_BAYT = 1024;
+const TLS_BEKLEME_MS = 10_000;
+const KIMLIK_BEKLEME_MS = 90_000;
+const KAYIT_ONAYI = "REGISTER_OK";
+const GIRIS_ONAYI = "LOGIN_OK";
+const KIMLIK_HATASI = "AUTH_ERROR|";
+const KIMLIK_KAPANISI = "AUTH_CLOSE|";
+const GIRIS_GEREKLI = "Önce giriş yapmalısın.";
+const GECERSIZ_KIMLIK = "Kullanıcı adı veya parola hatalı.";
 const KULLANICI_ADI_HATASI =
   "Kullanıcı adı 1–32 karakter olmalı, harf veya rakamla başlamalı ve yalnızca harf, rakam, nokta, tire ya da alt çizgi içermeli.";
 
@@ -15,6 +21,28 @@ function kullaniciAdiniDogrula(girdi) {
   const ad = (girdi ?? "").trim().normalize("NFC");
   const kural = /^[\p{L}\p{Nd}][\p{L}\p{M}\p{Nd}._-]{0,31}$/u;
   return kural.test(ad) ? ad : null;
+}
+
+// Kimlik komutlarını sohbet satırlarından ayırır. JOIN, eski istemcileri reddetmek için ayrılmıştır.
+function kimlikKomutunuAyir(satir) {
+  const ayrac = satir.indexOf("|");
+  if (ayrac === -1) return null;
+  const komut = satir.slice(0, ayrac).toUpperCase();
+  if (komut !== "LOGIN" && komut !== "REGISTER" && komut !== "JOIN") return null;
+  return { komut, veri: satir.slice(ayrac + 1) };
+}
+
+// JSON kaçışları ayraçları, Unicode karakterleri ve satır sonlarını tek satırda korur.
+function kimlikBilgileriniOku(veri) {
+  let alanlar;
+  try {
+    alanlar = JSON.parse(veri);
+  } catch {
+    return null;
+  }
+  if (!Array.isArray(alanlar) || alanlar.length !== 2) return null;
+  const [ad, parola] = alanlar;
+  return typeof ad === "string" && typeof parola === "string" ? [ad, parola] : null;
 }
 
 /**
@@ -67,10 +95,18 @@ function satirOkuyucu(sinir, satirGeldi, sinirAsildi) {
 module.exports = {
   ISTEMCI_SATIR_SINIRI,
   SUNUCU_SATIR_SINIRI,
-  JOIN_BEKLEME_MS,
-  JOIN_ONAYI,
-  JOIN_RED,
+  PAROLA_EN_COK_BAYT,
+  TLS_BEKLEME_MS,
+  KIMLIK_BEKLEME_MS,
+  KAYIT_ONAYI,
+  GIRIS_ONAYI,
+  KIMLIK_HATASI,
+  KIMLIK_KAPANISI,
+  GIRIS_GEREKLI,
+  GECERSIZ_KIMLIK,
   KULLANICI_ADI_HATASI,
   kullaniciAdiniDogrula,
+  kimlikKomutunuAyir,
+  kimlikBilgileriniOku,
   satirOkuyucu,
 };

@@ -1,14 +1,27 @@
+const { once } = require("node:events");
 const tls = require("node:tls");
+const { pgHavuzuOlustur } = require("../db/connection");
+const { adresSiniriOlustur } = require("./kimlik-siniri");
+const { kullaniciServisiOlustur } = require("./kullanici-servisi");
 const { YEREL_ADRES, sohbetPortunuOku, tlsDosyasiOku } = require("../tls/ayar");
 const {
   ISTEMCI_SATIR_SINIRI,
-  JOIN_BEKLEME_MS,
-  JOIN_ONAYI,
-  JOIN_RED,
-  KULLANICI_ADI_HATASI,
+  TLS_BEKLEME_MS,
+  KIMLIK_BEKLEME_MS,
+  KAYIT_ONAYI,
+  GIRIS_ONAYI,
+  KIMLIK_HATASI,
+  KIMLIK_KAPANISI,
+  GIRIS_GEREKLI,
+  GECERSIZ_KIMLIK,
   kullaniciAdiniDogrula,
+  kimlikKomutunuAyir,
+  kimlikBilgileriniOku,
   satirOkuyucu,
 } = require("../protocol");
+
+const BAGLANTI_DENEME_SINIRI = 5;
+const ESZAMANLI_KIMLIK_SINIRI = 4;
 
 // baglanti işleyicisi yalnızca TLS el sıkışması tamamlanan soketleri alır.
 function tlsSunucusuOlustur(baglanti, { key, cert }) {
@@ -18,7 +31,7 @@ function tlsSunucusuOlustur(baglanti, { key, cert }) {
     key,
     cert,
     minVersion: "TLSv1.2",
-    handshakeTimeout: 10_000,
+    handshakeTimeout: TLS_BEKLEME_MS,
   }, baglanti);
   sunucu.on("tlsClientError", (hata, socket) => {
     console.error(`TLS el sıkışması başarısız (${hata.code ?? "TLS hatası"}).`);
@@ -27,30 +40,30 @@ function tlsSunucusuOlustur(baglanti, { key, cert }) {
   return sunucu;
 }
 
-// Her sunucu kendi kullanıcı ve grup kayıtlarını tutar. Taşıma yalnız testlerde değiştirilebilir.
-function sunucuOlustur({ key, cert, testIcinSunucuOlustur = tlsSunucusuOlustur } = {}) {
+// kullaniciServisi, TLS üzerinden gelen kayıt ve giriş isteklerini doğrular.
+function sunucuOlustur({ key, cert, kullaniciServisi, kimlikSuresiMs = KIMLIK_BEKLEME_MS }) {
   const kullanicilar = new Map();
   const gruplar = new Map();
+  const adresDenemesineIzinVer = adresSiniriOlustur();
+  let devamEdenIslem = 0;
 
-  return testIcinSunucuOlustur((socket) => {
-    console.log("Bir istemci bağlandı.");
-
+  return tlsSunucusuOlustur((socket) => {
     let kullaniciAdi = null;
     let kapaniyor = false;
-    // UTF-8 çözümleyicisi, veri parçaları arasına bölünen karakterlerin baytlarını birleştirir.
-    socket.setEncoding("utf8");
+    let deneme = 0;
+    let islemBekliyor = false;
 
-    // İstemcinin JOIN işlemini ne kadar sürede tamamlaması gerektiğini belirle.
-    const joinSuresi = setTimeout(() => {
-      baglantiyiReddet(JOIN_RED + "JOIN işlemi zaman aşımına uğradı.");
-    }, JOIN_BEKLEME_MS);
+    // Süre, TLS tamamlanınca başlar. Yeni deneme süreyi uzatmaz.
+    const kimlikSuresi = setTimeout(() => {
+      baglantiyiReddet(KIMLIK_KAPANISI + "Giriş süresi doldu.");
+    }, kimlikSuresiMs);
 
     // Hata, veri akışının sonu ve soketin kapanması aynı temizliği tetikleyebilir.
     // kapaniyor işareti temizliği tek seferle sınırlar. Son üye ayrıldığında grup silinir.
     function baglantiyiTemizle() {
       if (kapaniyor) return;
       kapaniyor = true;
-      clearTimeout(joinSuresi);
+      clearTimeout(kimlikSuresi);
       if (kullaniciAdi === null) return;
 
       kullanicilar.delete(kullaniciAdi);
@@ -75,39 +88,88 @@ function sunucuOlustur({ key, cert, testIcinSunucuOlustur = tlsSunucusuOlustur }
       return false;
     }
 
-    // Tamamlanmış bir protokol satırını JOIN, grup komutu, özel mesaj veya yayın olarak işler.
+    // Aynı sokette tek istek çalışır; yarım kalan bağlantı sonradan oturum açamaz.
+    async function kimligiIsle(komut, bilgiler) {
+      islemBekliyor = true;
+      devamEdenIslem++;
+      try {
+        const kayit = komut === "REGISTER";
+        const sonuc = kayit
+          ? await kullaniciServisi.kullaniciKaydet(...bilgiler)
+          : await kullaniciServisi.kullaniciDogrula(...bilgiler);
+        if (kapaniyor || socket.destroyed) return;
+
+        if (!sonuc.ok) {
+          const mesaj = sonuc.kod === "SERVIS_HATASI"
+            ? "Kimlik hizmeti şu anda kullanılamıyor."
+            : kayit ? "Kayıt oluşturulamadı. Kullanıcı adını ve parola koşullarını kontrol et." : GECERSIZ_KIMLIK;
+          cevapYaz(KIMLIK_HATASI + mesaj);
+          return;
+        }
+
+        if (kayit) {
+          cevapYaz(KAYIT_ONAYI);
+          return;
+        }
+
+        const ad = sonuc.kullanici.username;
+        if (kullanicilar.has(ad)) {
+          baglantiyiReddet(KIMLIK_KAPANISI + "Bu hesabın zaten açık bir oturumu var.");
+          return;
+        }
+        kullaniciAdi = ad;
+        kullanicilar.set(ad, socket);
+        clearTimeout(kimlikSuresi);
+        cevapYaz(GIRIS_ONAYI);
+      } catch {
+        if (!kapaniyor && !socket.destroyed) {
+          cevapYaz(KIMLIK_HATASI + "Kimlik hizmeti şu anda kullanılamıyor.");
+        }
+      } finally {
+        islemBekliyor = false;
+        devamEdenIslem--;
+      }
+    }
+
+    // Rezerv komutlar, oturum açıkken de sohbet mesajı olarak iletilmez.
+    function kimlikKomutunuIsle({ komut, veri }) {
+      if (komut === "JOIN") {
+        return baglantiyiReddet(KIMLIK_KAPANISI + "JOIN kaldırıldı. LOGIN ile giriş yap.");
+      }
+      if (kullaniciAdi !== null) {
+        return baglantiyiReddet(KIMLIK_KAPANISI + "Açık oturumda kimlik komutu kabul edilmez.");
+      }
+      if (islemBekliyor) {
+        cevapYaz("Önceki kimlik işleminin sonucunu bekle.");
+        return;
+      }
+      if (deneme >= BAGLANTI_DENEME_SINIRI || !adresDenemesineIzinVer(socket.remoteAddress)) {
+        return baglantiyiReddet(KIMLIK_KAPANISI + "Çok fazla kimlik denemesi. Daha sonra tekrar dene.");
+      }
+      deneme++;
+      const bilgiler = kimlikBilgileriniOku(veri);
+      if (!bilgiler) {
+        cevapYaz(KIMLIK_HATASI + (komut === "LOGIN" ? GECERSIZ_KIMLIK : "Geçersiz kayıt isteği."));
+        return;
+      }
+      if (devamEdenIslem >= ESZAMANLI_KIMLIK_SINIRI) {
+        cevapYaz(KIMLIK_HATASI + "Kimlik hizmeti meşgul. Tekrar dene.");
+        return;
+      }
+      void kimligiIsle(komut, bilgiler);
+    }
+
+    // Sohbet satırlarını yalnızca doğrulanmış bir oturumla işler.
     function mesajiIsle(satir) {
       if (kapaniyor) return false;
 
       const mesaj = satir.trim();
       if (!mesaj) return;
+      const kimlikKomutu = kimlikKomutunuAyir(mesaj);
+      if (kimlikKomutu) return kimlikKomutunuIsle(kimlikKomutu);
 
-      // JOIN, doğrulanmış ve boşta olan kullanıcı adını bu sokete bağlar.
-      // JOIN_OK, istemciye mesaj gönderebileceğini bildiren uygulama yanıtıdır.
-      if (mesaj.startsWith("JOIN|")) {
-        if (kullaniciAdi !== null) {
-          return baglantiyiReddet(JOIN_RED + "JOIN işlemi zaten tamamlandı.");
-        }
-
-        const ad = kullaniciAdiniDogrula(mesaj.slice(5));
-        if (ad === null) {
-          return baglantiyiReddet(JOIN_RED + KULLANICI_ADI_HATASI);
-        }
-        if (kullanicilar.has(ad)) {
-          return baglantiyiReddet(JOIN_RED + "Kullanıcı adı zaten kullanımda.");
-        }
-
-        kullaniciAdi = ad;
-        kullanicilar.set(ad, socket);
-        clearTimeout(joinSuresi);
-        cevapYaz(JOIN_ONAYI);
-        console.log(`${ad} sisteme katıldı.`);
-        return;
-      }
-
-      // Diğer komutlara erişim, bu soketin başarılı bir JOIN kaydı oluşturmasına bağlıdır.
       if (kullaniciAdi === null) {
-        cevapYaz("Önce JOIN işlemini tamamlamalısın.");
+        cevapYaz(GIRIS_GEREKLI);
         return;
       }
 
@@ -174,7 +236,7 @@ function sunucuOlustur({ key, cert, testIcinSunucuOlustur = tlsSunucusuOlustur }
         return;
       }
 
-      // Broadcast, JOIN yapmış diğer kullanıcıların her birine ayrı bir TCP yazımı yapar.
+      // Broadcast, giriş yapmış diğer kullanıcıların her birine ayrı bir TCP yazımı yapar.
       for (const istemci of kullanicilar.values()) {
         if (istemci !== socket) {
           istemci.write(`${kullaniciAdi}: ${mesaj}\n`);
@@ -182,14 +244,24 @@ function sunucuOlustur({ key, cert, testIcinSunucuOlustur = tlsSunucusuOlustur }
       }
     }
 
-    // TCP'nin getirdiği veri parçalarını tam satırlara ayır. Sınır aşılırsa bağlantıyı kapat.
-    socket.on("data", satirOkuyucu(ISTEMCI_SATIR_SINIRI, mesajiIsle, () => {
-      const hata = `Mesaj ${ISTEMCI_SATIR_SINIRI} bayt sınırını aştı. Bağlantı kapatılıyor.`;
-      baglantiyiReddet(kullaniciAdi === null ? JOIN_RED + hata : hata);
-    }));
-    // Soket hatasını kaydet ve bu istemcinin kullanıcı ve grup kayıtlarını temizle.
+    const satirlariIsle = satirOkuyucu(ISTEMCI_SATIR_SINIRI, mesajiIsle, () => {
+      baglantiyiReddet(KIMLIK_KAPANISI + "Mesaj 8192 bayt sınırını aştı. Bağlantı kapatılıyor.");
+    });
+    // Bölünmüş UTF-8 karakterlerini birleştirir ve bozuk bayt dizilerini reddeder.
+    const cozucu = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+    socket.on("data", (veri) => {
+      if (kapaniyor) return;
+      let metin;
+      try {
+        metin = cozucu.decode(veri, { stream: true });
+      } catch {
+        baglantiyiReddet(KIMLIK_KAPANISI + "Geçersiz UTF-8 verisi.");
+        return;
+      }
+      satirlariIsle(metin);
+    });
     socket.on("error", (hata) => {
-      console.error(`İstemci bağlantı hatası (${kullaniciAdi ?? "JOIN bekleniyor"}): ${hata.message}`);
+      console.error(`İstemci bağlantı hatası (${hata.code ?? "soket hatası"}).`);
       baglantiyiTemizle();
     });
     socket.on("end", baglantiyiTemizle);
@@ -197,28 +269,62 @@ function sunucuOlustur({ key, cert, testIcinSunucuOlustur = tlsSunucusuOlustur }
   }, { key, cert });
 }
 
-if (require.main === module) {
+// Tek bir havuz açar. Sunucu kapanırken yeni bağlantıları durdurur ve havuzu boşaltır.
+async function sunucuyuBaslat() {
+  const host = process.env.CHAT_BIND_HOST?.trim() || YEREL_ADRES;
+  const port = sohbetPortunuOku();
+  const key = tlsDosyasiOku("TLS_KEY_FILE", "certs/server-key.pem");
+  const cert = tlsDosyasiOku("TLS_CERT_FILE", "certs/server-cert.pem");
+  const havuz = pgHavuzuOlustur({
+    max: ESZAMANLI_KIMLIK_SINIRI,
+    statement_timeout: 5000,
+    query_timeout: 6000,
+  });
+
   try {
-    const host = process.env.CHAT_BIND_HOST?.trim() || YEREL_ADRES;
-    const port = sohbetPortunuOku();
-    const sunucu = sunucuOlustur({
-      key: tlsDosyasiOku("TLS_KEY_FILE", "certs/server-key.pem"),
-      cert: tlsDosyasiOku("TLS_CERT_FILE", "certs/server-cert.pem"),
+    await havuz.query("SELECT id, username, password_hash, created_at FROM public.users LIMIT 0").catch(() => {
+      throw new Error("PostgreSQL kullanıcı tablosuna erişilemedi. PG ayarlarını ve db:init kurulumunu kontrol et.");
     });
-    sunucu.on("error", (hata) => {
-      const aciklama = hata.code === "EADDRINUSE"
-        ? `${port} portu zaten kullanımda.`
-        : hata.message;
-      console.error(`TLS sunucusu başlatılamadı: ${aciklama}`);
+    const sunucu = sunucuOlustur({ key, cert, kullaniciServisi: kullaniciServisiOlustur(havuz) });
+    const soketler = new Set();
+    sunucu.on("connection", (socket) => {
+      soketler.add(socket);
+      socket.once("close", () => soketler.delete(socket));
+    });
+    sunucu.listen({ port, host });
+    await once(sunucu, "listening");
+
+    let kapaniyor = false;
+    function kapat() {
+      if (kapaniyor) return;
+      kapaniyor = true;
+      sunucu.close();
+      for (const socket of soketler) socket.destroy();
+      void havuz.end().catch(() => {
+        console.error("PostgreSQL bağlantı havuzu kapatılamadı.");
+        process.exitCode = 1;
+      });
+    }
+
+    process.once("SIGINT", kapat);
+    process.once("SIGTERM", kapat);
+    sunucu.on("error", () => {
+      console.error("TLS sunucusu beklenmedik bir hatayla kapandı.");
       process.exitCode = 1;
+      kapat();
     });
-    sunucu.listen({ port, host }, () => {
-      console.log(`TLS sunucusu ${host} adresinde, ${port} portunda çalışıyor.`);
-    });
+    console.log(`TLS sunucusu ${host} adresinde, ${port} portunda çalışıyor.`);
   } catch (hata) {
+    await havuz.end();
+    throw hata;
+  }
+}
+
+if (require.main === module) {
+  sunucuyuBaslat().catch((hata) => {
     console.error(`TLS sunucusu başlatılamadı: ${hata.message}`);
     process.exitCode = 1;
-  }
+  });
 }
 
 module.exports = { sunucuOlustur };

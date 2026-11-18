@@ -1,11 +1,11 @@
 const { randomBytes, scrypt, timingSafeEqual } = require("node:crypto");
 const { promisify } = require("node:util");
+const { PAROLA_EN_COK_BAYT } = require("../protocol");
 
 const scryptAsync = promisify(scrypt);
 const SALT_BAYT = 16;
 const OZET_BAYT = 32;
 const PAROLA_EN_AZ_KARAKTER = 15;
-const PAROLA_EN_COK_BAYT = 1024;
 
 // scrypt-v1 bu maliyet ayarlarını tanımlar. Ayarlar değişirse yeni biçim sürümü gerekir.
 const SCRYPT_V1 = { N: 2 ** 15, r: 8, p: 3, maxmem: 64 * 1024 * 1024 };
