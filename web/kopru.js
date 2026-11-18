@@ -197,6 +197,14 @@ function webSunucusuOlustur(ayarlar) {
         await istemci.kasaAc(veri.parola);
       } else if (istemci.durum !== "sohbet") {
         throw new IstekHatasi(401, "Önce anahtar kasasını aç.");
+      } else if (yol === "/api/hesap-parolasi") {
+        if (Object.keys(veri).length !== 3) throw new IstekHatasi(400, "Geçersiz parola değiştirme isteği.");
+        if (typeof veri.yeni !== "string" || veri.yeni !== veri.tekrar) throw new IstekHatasi(400, "Yeni hesap parolaları eşleşmiyor.");
+        await istemci.hesapParolasiniDegistir(veri.eski, veri.yeni);
+        // Sunucu TLS oturumunu kapatır. Tarayıcının eski oturum bilgisi de geçersiz kılınır.
+        await kaydiKapat(kayit);
+        cerezYaz(yanit, "");
+        return jsonYaz(yanit, 200, { parolaDegisti: true });
       } else if (yol === "/api/kasa-parolasi") {
         if (typeof veri.yeni !== "string" || veri.yeni !== veri.tekrar) throw new IstekHatasi(400, "Yeni kasa parolaları eşleşmiyor.");
         sonuc = await istemci.kasaParolasiniDegistir(veri.eski, veri.yeni);

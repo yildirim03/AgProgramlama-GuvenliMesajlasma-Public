@@ -4,7 +4,7 @@ const readline = require("node:readline");
 const { PassThrough } = require("node:stream");
 const tls = require("node:tls");
 const { istemciBaslat } = require("../client/client");
-const { kullaniciAdiniDogrula, GIRIS_ONAYI, satirOkuyucu } = require("../protocol");
+const { kullaniciAdiniDogrula, GIRIS_ONAYI, YENI_PAROLA_HATASI, satirOkuyucu, yeniParolaGecerliMi } = require("../protocol");
 const { protokolOlustur, sifreliOturumOlustur } = require("../client/sifreli-oturum");
 const { demetOlustur, demetiDogrula, kimlikOlustur } = require("../e2e/kriptografi");
 const { E2E_ONEK, E2E_SATIR_SINIRI } = require("../e2e/tasima");
@@ -31,6 +31,13 @@ function bellekServisiOlustur(adlar = varsayilanAdlar) {
       const ad = kullaniciAdiniDogrula(girdi);
       if (!kayitlar.has(ad) || kayitlar.get(ad) !== parola) return { ok: false, kod: "GECERSIZ_KIMLIK" };
       return { ok: true, kullanici: { username: ad } };
+    },
+    async parolaDegistir(ad, eski, yeni) {
+      if (!kayitlar.has(ad) || kayitlar.get(ad) !== eski) return { ok: false, kod: "GECERSIZ_KIMLIK" };
+      if (!yeniParolaGecerliMi(yeni)) return { ok: false, kod: "GECERSIZ_YENI_PAROLA", mesaj: YENI_PAROLA_HATASI };
+      if (eski === yeni) return { ok: false, kod: "AYNI_PAROLA", mesaj: "Yeni hesap parolası eskisinden farklı olmalı." };
+      kayitlar.set(ad, yeni);
+      return { ok: true };
     },
   };
 }

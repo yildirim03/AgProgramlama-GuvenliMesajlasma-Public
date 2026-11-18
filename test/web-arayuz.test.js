@@ -6,7 +6,7 @@ const { test } = require("node:test");
 const { runInNewContext } = require("node:vm");
 
 // Gerçek tarayıcı betiğini dar bir DOM ile çalıştırıp formun gönderdiği istekleri gözler.
-test("Kayıt formu eşleşmeyen parolayı göndermez ve başarıda girişe döner", async () => {
+function arayuzuKur() {
   const ogeler = new Map();
   const istekler = [];
   class Oge extends EventTarget {
@@ -15,6 +15,8 @@ test("Kayıt formu eşleşmeyen parolayı göndermez ve başarıda girişe döne
     parentElement = { classList: this.classList };
     setAttribute() {}
     focus() {}
+    reset() {}
+    showModal() { this.open = true; }
     querySelector() { return bul("kimlik-onay"); }
   }
   function bul(id) {
@@ -30,6 +32,11 @@ test("Kayıt formu eşleşmeyen parolayı göndermez ve başarıda girişe döne
       return { ok: true, json: async () => ({ durum: "giris", csrf: "sentetik-deger" }) };
     },
   });
+  return { bul, istekler };
+}
+
+test("Kayıt formu eşleşmeyen parolayı göndermez ve başarıda girişe döner", async () => {
+  const { bul, istekler } = arayuzuKur();
   await bekle();
   bul("kayit-sec").dispatchEvent(new Event("click"));
   assert.equal(bul("parola-tekrar").hidden, false);
@@ -57,4 +64,33 @@ test("Kayıt formu eşleşmeyen parolayı göndermez ve başarıda girişe döne
   gonder();
   await bekle();
   assert.deepEqual(istekler.find(({ yol }) => yol === "/api/giris").govde, { ad: "Ada", parola });
+});
+
+test("Ayarlar iki parola türünü ayırır ve geçersiz hesap parolasını köprüye göndermez", async () => {
+  const { bul, istekler } = arayuzuKur();
+  await bekle();
+  bul("ayarlar-ac").dispatchEvent(new Event("click"));
+  assert.equal(bul("ayarlar-pencere").open, true);
+  assert.equal(bul("hesap-parolasi-paneli").hidden, false);
+  bul("kasa-parolasi-sec").dispatchEvent(new Event("click"));
+  assert.equal(bul("hesap-parolasi-paneli").hidden, true);
+  assert.equal(bul("kasa-parolasi-form").hidden, false);
+  bul("hesap-parolasi-sec").dispatchEvent(new Event("click"));
+  const eski = "Sentetik eski hesap parolası";
+  const gonder = async (yeni, tekrar) => {
+    bul("hesap-eski-parola").value = eski;
+    bul("hesap-yeni-parola").value = yeni;
+    bul("hesap-yeni-tekrar").value = tekrar;
+    bul("hesap-parolasi-form").dispatchEvent(new Event("submit", { cancelable: true }));
+    await bekle();
+  };
+  await gonder("🔑".repeat(10), "🔑".repeat(11));
+  assert.match(bul("ayarlar-bildirim").textContent, /eşleşmiyor/);
+  await gonder("🔑".repeat(9), "🔑".repeat(9));
+  assert.match(bul("ayarlar-bildirim").textContent, /en az 10 karakter/);
+  assert.ok(!istekler.some(({ yol }) => yol === "/api/hesap-parolasi"));
+  const yeni = "🔑".repeat(10);
+  await gonder(yeni, yeni);
+  assert.deepEqual(istekler.find(({ yol }) => yol === "/api/hesap-parolasi").govde, { eski, yeni, tekrar: yeni });
+  assert.match(bul("erisim-bildirim").textContent, /Hesap parolası değiştirildi/);
 });

@@ -338,6 +338,7 @@ async function isle(dugme, bildirim, islem) {
   } finally {
     islemde = false;
     dugme.disabled = false;
+    bul("kimlik-onay").disabled = !csrf;
     mesajBasligiCiz();
   }
 }
@@ -473,26 +474,60 @@ formIsle("kasa-form", "erisim-bildirim", async () => {
   bul("yeni-sohbet").focus();
 });
 
-bul("kasa-parolasi-ac").addEventListener("click", () => {
-  if (islemde) return;
-  bildir("kasa-parolasi-bildirim", "");
-  bul("kasa-parolasi-pencere").showModal();
-  bul("kasa-eski-parola").focus();
-});
-bul("kasa-parolasi-pencere").addEventListener("close", () => bul("kasa-parolasi-form").reset());
-formIsle("kasa-parolasi-form", "kasa-parolasi-bildirim", async () => {
-  const eski = bul("kasa-eski-parola").value;
-  const yeni = bul("kasa-yeni-parola").value;
-  const tekrar = bul("kasa-yeni-tekrar").value;
+function parolaSekmesiniGoster(tur) {
+  const hesap = tur === "hesap";
+  bul("hesap-parolasi-form").reset();
   bul("kasa-parolasi-form").reset();
-  if (yeni !== tekrar) throw new Error("Yeni kasa parolaları eşleşmiyor.");
-  const sonuc = await api("kasa-parolasi", { eski, yeni, tekrar });
+  bul("hesap-parolasi-paneli").hidden = !hesap;
+  bul("kasa-parolasi-form").hidden = hesap;
+  bul("hesap-parolasi-sec").setAttribute("aria-pressed", String(hesap));
+  bul("kasa-parolasi-sec").setAttribute("aria-pressed", String(!hesap));
+  bildir("ayarlar-bildirim", "");
+}
+
+function parolaDegisimiOku(tur) {
+  const eski = bul(tur + "-eski-parola").value;
+  const yeni = bul(tur + "-yeni-parola").value;
+  const tekrar = bul(tur + "-yeni-tekrar").value;
+  bul(tur + "-parolasi-form").reset();
+  if (yeni !== tekrar) throw new Error("Yeni parolalar eşleşmiyor.");
+  if ([...yeni].length < 10) throw new Error("Yeni parola en az 10 karakter olmalı.");
+  return { eski, yeni, tekrar };
+}
+
+async function girisEkraninaDon(mesaj) {
+  csrf = undefined;
+  durumuGoster({ durum: "giris" });
+  kimlikSekmesi("giris");
+  if (mesaj) bildir("erisim-bildirim", mesaj);
+  durumuGoster(await api("oturum"));
+  bul(mesaj ? "parola" : "kullanici").focus();
+}
+
+bul("ayarlar-ac").addEventListener("click", () => {
+  if (islemde) return;
+  parolaSekmesiniGoster("hesap");
+  bul("ayarlar-pencere").showModal();
+  bul("hesap-eski-parola").focus();
+});
+for (const tur of ["hesap", "kasa"]) {
+  bul(tur + "-parolasi-sec").addEventListener("click", () => {
+    if (!islemde) parolaSekmesiniGoster(tur);
+  });
+}
+bul("ayarlar-pencere").addEventListener("close", () => parolaSekmesiniGoster("hesap"));
+formIsle("hesap-parolasi-form", "ayarlar-bildirim", async () => {
+  await api("hesap-parolasi", parolaDegisimiOku("hesap"));
+  await girisEkraninaDon("Hesap parolası değiştirildi. Yeni parolanla giriş yap.");
+});
+formIsle("kasa-parolasi-form", "ayarlar-bildirim", async () => {
+  const sonuc = await api("kasa-parolasi", parolaDegisimiOku("kasa"));
   durumuGoster(sonuc);
   if (sonuc.esitlendi) {
-    bul("kasa-parolasi-pencere").close();
+    bul("ayarlar-pencere").close();
     bildir("sohbet-bildirim", "Kasa parolası değiştirildi.");
   } else {
-    bildir("kasa-parolasi-bildirim", "Yeni parola geçerli. Disk eşitlemesi doğrulanamadı. Yeniden açabildiğini kontrol edene kadar eski parolanı da koru.", true);
+    bildir("ayarlar-bildirim", "Yeni parola geçerli. Disk eşitlemesi doğrulanamadı. Yeniden açabildiğini kontrol edene kadar eski parolanı da koru.", true);
   }
 });
 
@@ -500,11 +535,7 @@ for (const id of ["cikis", "kasa-cikis"]) {
   bul(id).addEventListener("click", () => void isle(bul(id),
     id === "cikis" ? "sohbet-bildirim" : "erisim-bildirim", async () => {
       await api("cikis", {});
-      csrf = undefined;
-      durumuGoster({ durum: "giris" });
-      kimlikSekmesi("giris");
-      durumuGoster(await api("oturum"));
-      bul("kullanici").focus();
+      await girisEkraninaDon();
     }));
 }
 

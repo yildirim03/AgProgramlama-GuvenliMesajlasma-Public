@@ -6,6 +6,7 @@ const { gecerliAd, gecerliGrup } = require("../e2e/kriptografi");
 const {
   GIRIS_ONAYI, KAYIT_ONAYI, KIMLIK_HATASI, KIMLIK_KAPANISI, KULLANICI_ADI_HATASI,
   SUNUCU_SATIR_SINIRI, TLS_BEKLEME_MS, satirOkuyucu, kullaniciAdiniDogrula,
+  PAROLA_EN_COK_BAYT, PAROLA_DEGISTIR_KOMUTU, YENI_PAROLA_HATASI, parolaGirdisiGecerliMi, yeniParolaGecerliMi,
 } = require("../protocol");
 
 const MESAJ_SAYFA_BOYUTU = 50;
@@ -213,7 +214,7 @@ function webOturumuOlustur(ayarlar, kasaAc = kasayiAc) {
       }
     },
     async kasaAc(parola) {
-      if (typeof parola !== "string" || Buffer.byteLength(parola) > 1024) throw new Error("Geçerli bir kasa parolası gir.");
+      if (typeof parola !== "string" || Buffer.byteLength(parola) > PAROLA_EN_COK_BAYT) throw new Error("Geçerli bir kasa parolası gir.");
       if (karsilastirici.iz(parola) === hesapIzi) throw new Error("Anahtar parolası hesap parolasından farklı olmalı.");
       const gecerliBaglanti = baglanti;
       const acilan = await kasaAc(ad, parola);
@@ -245,8 +246,17 @@ function webOturumuOlustur(ayarlar, kasaAc = kasayiAc) {
         throw hata;
       }
     },
+    async hesapParolasiniDegistir(eski, yeni) {
+      if (!parolaGirdisiGecerliMi(eski)) throw new Error("Geçerli bir mevcut hesap parolası gir.");
+      if (!yeniParolaGecerliMi(yeni)) throw new Error(YENI_PAROLA_HATASI);
+      const { protokol } = baglanti;
+      if (await kasa.parolayaEsitMi(yeni)) throw new Error("Hesap parolası kasa parolasından farklı olmalı.");
+      if (await protokol.iste(PAROLA_DEGISTIR_KOMUTU, eski, yeni) !== true) {
+        throw new Error("Parola değişimi doğrulanamadı. Yeniden giriş yap.");
+      }
+    },
     kasaParolasiniDegistir(eski, yeni) {
-      if (typeof yeni !== "string" || Buffer.byteLength(yeni) > 1024) throw new Error("Geçerli bir kasa parolası gir.");
+      if (typeof yeni !== "string" || Buffer.byteLength(yeni) > PAROLA_EN_COK_BAYT) throw new Error("Geçerli bir kasa parolası gir.");
       if (karsilastirici.iz(yeni) === hesapIzi) throw new Error("Anahtar parolası hesap parolasından farklı olmalı.");
       return kasa.parolaDegistir(eski, yeni);
     },

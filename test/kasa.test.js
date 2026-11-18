@@ -10,7 +10,7 @@ const { demetOlustur, sha256 } = require("../e2e/kriptografi");
 
 const ad = "Ada";
 const parola = "Sentetik mevcut kasa parolası";
-const yeniParola = "Sentetik yeni kasa parolası";
+const yeniParola = "🔐".repeat(10);
 
 async function geciciKasa(t) {
   const dizin = await fs.mkdtemp(join(tmpdir(), "bsm451-kasa-test-"));
@@ -69,6 +69,7 @@ test("Ayrı süreç kilidi tutar ve zorla kapanınca kasa güvenli kurtarılır"
 
 test("Kasa parolası atomik değişir ve özel anahtarlarla geçmiş korunur", { timeout: 10_000 }, async (t) => {
   const { dizin, dosya } = await geciciKasa(t);
+  await assert.rejects(kasayiAc(ad, "🔐".repeat(9), dizin), /en az 10 karakter/);
   const kasa = await kasayiAc(ad, parola, dizin);
   const ilkAnahtarlar = demetOlustur(ad, kasa.kimlik);
   await kasa.guncelle(({ guven, gelen, giden }) => {
@@ -77,12 +78,15 @@ test("Kasa parolası atomik değişir ve özel anahtarlarla geçmiş korunur", {
     giden.push({ id: "bekleyen", metin: "Sentetik bekleyen" });
   });
   const ilkDosya = await fs.readFile(dosya, "utf8");
+  await assert.rejects(kasa.parolaDegistir(parola, "🔐".repeat(9)), /en az 10 karakter/);
   await assert.rejects(kasa.parolaDegistir("Yanlış sentetik parola", yeniParola), /parolası yanlış/);
   const rename = t.mock.method(fs, "rename", async () => { throw new Error("Sentetik yazma hatası"); });
   await assert.rejects(kasa.parolaDegistir(parola, yeniParola), /yazma hatası/);
   rename.mock.restore();
   assert.equal(await fs.readFile(dosya, "utf8"), ilkDosya);
   assert.deepEqual(await kasa.parolaDegistir(parola, yeniParola), { esitlendi: true });
+  assert.equal(await kasa.parolayaEsitMi(yeniParola), true);
+  assert.equal(await kasa.parolayaEsitMi(parola), false);
   await kasa.guncelle((durum) => { durum.gonderilen = [{ id: "sonraki", metin: "Sentetik gönderim" }]; });
   await kasa.kapat();
   const sonDosya = await fs.readFile(dosya, "utf8");

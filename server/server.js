@@ -3,8 +3,8 @@ const tls = require("node:tls");
 const { pgHavuzuOlustur } = require("../db/connection");
 const { mesajDeposuOlustur } = require("./mesaj-deposu");
 const { sifreliSohbetOlustur } = require("./sifreli-sohbet");
-const { E2E_ONEK, E2E_SATIR_SINIRI, cerceveOku } = require("../e2e/tasima");
-const { adresSiniriOlustur } = require("./kimlik-siniri");
+const { E2E_ONEK, E2E_SATIR_SINIRI, cerceveOku, cerceveYaz } = require("../e2e/tasima");
+const { denemeSiniriOlustur } = require("./kimlik-siniri");
 const { kullaniciServisiOlustur } = require("./kullanici-servisi");
 const { YEREL_ADRES, sohbetPortunuOku, tlsDosyasiOku } = require("../tls/ayar");
 const {
@@ -17,8 +17,10 @@ const {
   KIMLIK_KAPANISI,
   GIRIS_GEREKLI,
   GECERSIZ_KIMLIK,
+  PAROLA_DEGISTIR_KOMUTU,
   kimlikKomutunuAyir,
   kimlikBilgileriniOku,
+  kullaniciAdiniDogrula,
   soketeSatirYaz,
   satirOkuyucu,
 } = require("../protocol");
@@ -48,7 +50,9 @@ function tlsSunucusuOlustur(baglanti, { key, cert }) {
 function sunucuOlustur({ key, cert, kullaniciServisi, mesajDeposu, kimlikSuresiMs = KIMLIK_BEKLEME_MS }) {
   const kullanicilar = new Map();
   const sifreliKomutuIsle = sifreliSohbetOlustur(mesajDeposu, kullanicilar);
-  const adresDenemesineIzinVer = adresSiniriOlustur();
+  const adresDenemesineIzinVer = denemeSiniriOlustur();
+  const parolaDenemesineIzinVer = denemeSiniriOlustur({ sinir: 5, sureMs: 5 * 60_000 });
+  const hesapIslemleri = new Set();
   let devamEdenIslem = 0;
 
   return tlsSunucusuOlustur((socket) => {
@@ -61,7 +65,7 @@ function sunucuOlustur({ key, cert, kullaniciServisi, mesajDeposu, kimlikSuresiM
 
     // Süre, TLS tamamlanınca başlar. Yeni deneme süreyi uzatmaz.
     const kimlikSuresi = setTimeout(() => {
-      baglantiyiReddet(KIMLIK_KAPANISI + "Giriş süresi doldu.");
+      baglantiyiBitir(KIMLIK_KAPANISI + "Giriş süresi doldu.");
     }, kimlikSuresiMs);
 
     // Hata, veri akışının sonu ve soketin kapanması aynı temizliği tetikleyebilir.
@@ -72,7 +76,7 @@ function sunucuOlustur({ key, cert, kullaniciServisi, mesajDeposu, kimlikSuresiM
       clearTimeout(kimlikSuresi);
       if (kullaniciAdi === null) return;
 
-      kullanicilar.delete(kullaniciAdi);
+      if (kullanicilar.get(kullaniciAdi) === socket) kullanicilar.delete(kullaniciAdi);
       console.log(`${kullaniciAdi} bağlantıyı kapattı.`);
     }
 
@@ -80,9 +84,9 @@ function sunucuOlustur({ key, cert, kullaniciServisi, mesajDeposu, kimlikSuresiM
       return soketeSatirYaz(socket, mesaj);
     }
 
-    // Son hata satırına süre tanır, yazıları tüketmeyen alıcıyı açık bırakmaz.
+    // Son yanıta süre tanır, yazıları tüketmeyen alıcıyı açık bırakmaz.
     // false, satır okuyucuya aynı veri parçasındaki sonraki komutları işlememesini söyler.
-    function baglantiyiReddet(mesaj) {
+    function baglantiyiBitir(mesaj) {
       baglantiyiTemizle();
       if (cevapYaz(mesaj)) {
         const sure = setTimeout(() => socket.destroy(), KAPANMA_SURESI_MS).unref();
@@ -95,6 +99,12 @@ function sunucuOlustur({ key, cert, kullaniciServisi, mesajDeposu, kimlikSuresiM
 
     // Aynı sokette tek istek çalışır; yarım kalan bağlantı sonradan oturum açamaz.
     async function kimligiIsle(komut, bilgiler) {
+      const hesap = komut === "LOGIN" ? kullaniciAdiniDogrula(bilgiler[0]) : null;
+      if (hesap !== null && hesapIslemleri.has(hesap)) {
+        cevapYaz(KIMLIK_HATASI + "Bu hesap için bir doğrulama işlemi sürüyor. Tekrar dene.");
+        return;
+      }
+      if (hesap !== null) hesapIslemleri.add(hesap);
       islemBekliyor = true;
       devamEdenIslem++;
       try {
@@ -119,7 +129,7 @@ function sunucuOlustur({ key, cert, kullaniciServisi, mesajDeposu, kimlikSuresiM
 
         const ad = sonuc.kullanici.username;
         if (kullanicilar.has(ad)) {
-          baglantiyiReddet(KIMLIK_KAPANISI + "Bu hesabın zaten açık bir oturumu var.");
+          baglantiyiBitir(KIMLIK_KAPANISI + "Bu hesabın zaten açık bir oturumu var.");
           return;
         }
         kullaniciAdi = ad;
@@ -131,25 +141,58 @@ function sunucuOlustur({ key, cert, kullaniciServisi, mesajDeposu, kimlikSuresiM
           cevapYaz(KIMLIK_HATASI + "Kimlik hizmeti şu anda kullanılamıyor.");
         }
       } finally {
+        if (hesap !== null) hesapIslemleri.delete(hesap);
         islemBekliyor = false;
         devamEdenIslem--;
+      }
+    }
+
+    // Parola alanları TLS içindedir. Hesap adı yalnız doğrulanmış soketten alınır.
+    async function parolayiDegistir(id, alanlar) {
+      const hataYaz = (no, mesaj) => cevapYaz(cerceveYaz(["hata", no, mesaj]));
+      if (!Number.isSafeInteger(id) || id < 1) return hataYaz(0, "Geçersiz istek numarası.");
+      if (hesapIslemleri.has(kullaniciAdi) || devamEdenIslem >= ESZAMANLI_KIMLIK_SINIRI) {
+        return hataYaz(id, "Kimlik hizmeti meşgul. Tekrar dene.");
+      }
+      if (!parolaDenemesineIzinVer(kullaniciAdi)) {
+        return hataYaz(id, "Parola değiştirme deneme sınırına ulaşıldı. Daha sonra tekrar dene.");
+      }
+      if (alanlar.length !== 2 || alanlar.some((parola) => typeof parola !== "string")) {
+        return hataYaz(id, "Geçersiz parola değiştirme isteği.");
+      }
+
+      // İşlem sürerken kopuş olsa bile eski parolayla yeni bir oturum açılamaz.
+      hesapIslemleri.add(kullaniciAdi);
+      devamEdenIslem++;
+      const belirsizYanit = () => baglantiyiBitir(cerceveYaz(["hata", id, "Parola değişimi doğrulanamadı. Yeniden giriş yap."]));
+      try {
+        const sonuc = await kullaniciServisi.parolaDegistir(kullaniciAdi, ...alanlar);
+        if (kapaniyor || socket.destroyed) return;
+        if (sonuc.ok) baglantiyiBitir(cerceveYaz(["sonuc", id, true]));
+        else if (sonuc.kod === "SERVIS_HATASI") belirsizYanit();
+        else hataYaz(id, sonuc.kod === "GECERSIZ_KIMLIK" ? "Mevcut hesap parolası yanlış veya değişmiş." : sonuc.mesaj);
+      } catch {
+        if (!kapaniyor && !socket.destroyed) belirsizYanit();
+      } finally {
+        devamEdenIslem--;
+        hesapIslemleri.delete(kullaniciAdi);
       }
     }
 
     // Rezerv komutlar, oturum açıkken de sohbet mesajı olarak iletilmez.
     function kimlikKomutunuIsle({ komut, veri }) {
       if (komut === "JOIN") {
-        return baglantiyiReddet(KIMLIK_KAPANISI + "JOIN kaldırıldı. LOGIN ile giriş yap.");
+        return baglantiyiBitir(KIMLIK_KAPANISI + "JOIN kaldırıldı. LOGIN ile giriş yap.");
       }
       if (kullaniciAdi !== null) {
-        return baglantiyiReddet(KIMLIK_KAPANISI + "Açık oturumda kimlik komutu kabul edilmez.");
+        return baglantiyiBitir(KIMLIK_KAPANISI + "Açık oturumda kimlik komutu kabul edilmez.");
       }
       if (islemBekliyor) {
         cevapYaz("Önceki kimlik işleminin sonucunu bekle.");
         return;
       }
       if (deneme >= BAGLANTI_DENEME_SINIRI || !adresDenemesineIzinVer(socket.remoteAddress)) {
-        return baglantiyiReddet(KIMLIK_KAPANISI + "Çok fazla kimlik denemesi. Daha sonra tekrar dene.");
+        return baglantiyiBitir(KIMLIK_KAPANISI + "Çok fazla kimlik denemesi. Daha sonra tekrar dene.");
       }
       deneme++;
       const bilgiler = kimlikBilgileriniOku(veri);
@@ -184,18 +227,21 @@ function sunucuOlustur({ key, cert, kullaniciServisi, mesajDeposu, kimlikSuresiM
         return;
       }
       if (kuyrukBoyutu >= 8) {
-        return baglantiyiReddet(KIMLIK_KAPANISI + "Şifreli istek kuyruğu dolu.");
+        return baglantiyiBitir(KIMLIK_KAPANISI + "Şifreli istek kuyruğu dolu.");
       }
       kuyrukBoyutu++;
       sohbetKuyrugu = sohbetKuyrugu.then(async () => {
-        if (!kapaniyor && !socket.destroyed) await sifreliKomutuIsle(kullaniciAdi, socket, cerceve);
+        if (kapaniyor || socket.destroyed) return;
+        const [id, komut, ...alanlar] = cerceve;
+        if (komut === PAROLA_DEGISTIR_KOMUTU) await parolayiDegistir(id, alanlar);
+        else await sifreliKomutuIsle(kullaniciAdi, socket, cerceve);
       }).catch(() => {
-        if (!kapaniyor) baglantiyiReddet(KIMLIK_KAPANISI + "Şifreli bağlantıda hata oluştu.");
+        if (!kapaniyor) baglantiyiBitir(KIMLIK_KAPANISI + "Şifreli bağlantıda hata oluştu.");
       }).finally(() => { kuyrukBoyutu--; });
     }
 
     const satirlariIsle = satirOkuyucu(ISTEMCI_SATIR_SINIRI, mesajiIsle, () => {
-      baglantiyiReddet(KIMLIK_KAPANISI + "Mesaj bayt sınırını aştı. Bağlantı kapatılıyor.");
+      baglantiyiBitir(KIMLIK_KAPANISI + "Mesaj bayt sınırını aştı. Bağlantı kapatılıyor.");
     }, { onek: E2E_ONEK, sinir: E2E_SATIR_SINIRI, etkin: () => kullaniciAdi !== null });
     // Bölünmüş UTF-8 karakterlerini birleştirir ve bozuk bayt dizilerini reddeder.
     const cozucu = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
@@ -205,7 +251,7 @@ function sunucuOlustur({ key, cert, kullaniciServisi, mesajDeposu, kimlikSuresiM
       try {
         metin = cozucu.decode(veri, { stream: true });
       } catch {
-        baglantiyiReddet(KIMLIK_KAPANISI + "Geçersiz UTF-8 verisi.");
+        baglantiyiBitir(KIMLIK_KAPANISI + "Geçersiz UTF-8 verisi.");
         return;
       }
       satirlariIsle(metin);

@@ -1,4 +1,7 @@
-const { GECERSIZ_KIMLIK: GECERSIZ_KIMLIK_MESAJI, kullaniciAdiniDogrula } = require("../protocol");
+const {
+  GECERSIZ_KIMLIK: GECERSIZ_KIMLIK_MESAJI, YENI_PAROLA_HATASI,
+  kullaniciAdiniDogrula, parolaGirdisiGecerliMi, yeniParolaGecerliMi,
+} = require("../protocol");
 const { parolaHashle, parolaDogrula } = require("./parola");
 
 const GECERSIZ_GIRDI = Object.freeze({
@@ -21,6 +24,8 @@ const SERVIS_HATASI = Object.freeze({
   kod: "SERVIS_HATASI",
   mesaj: "İşlem şu anda tamamlanamadı.",
 });
+const GECERSIZ_YENI_PAROLA = Object.freeze({ ok: false, kod: "GECERSIZ_YENI_PAROLA", mesaj: YENI_PAROLA_HATASI });
+const AYNI_PAROLA = Object.freeze({ ok: false, kod: "AYNI_PAROLA", mesaj: "Yeni hesap parolası eskisinden farklı olmalı." });
 
 function kayitAdiniDogrula(ad) {
   return typeof ad === "string" ? kullaniciAdiniDogrula(ad) : null;
@@ -75,7 +80,29 @@ function kullaniciServisiOlustur(veritabani) {
     }
   }
 
-  return { kullaniciKaydet, kullaniciDogrula };
+  // kullaniciAdi TLS oturumundan gelir. Hash koşulu eşzamanlı değişikliklerin üzerine yazmayı engeller.
+  async function parolaDegistir(kullaniciAdi, eski, yeni) {
+    const ad = kayitAdiniDogrula(kullaniciAdi);
+    if (ad === null || !parolaGirdisiGecerliMi(eski)) return GECERSIZ_KIMLIK;
+    if (!yeniParolaGecerliMi(yeni)) return GECERSIZ_YENI_PAROLA;
+    if (eski === yeni) return AYNI_PAROLA;
+    try {
+      const { rows: [kayit] } = await veritabani.query(
+        "SELECT id, password_hash FROM public.users WHERE username = $1", [ad],
+      );
+      if (!await parolaDogrula(eski, kayit?.password_hash)) return GECERSIZ_KIMLIK;
+      const yeniHash = await parolaHashle(yeni);
+      const { rowCount } = await veritabani.query(
+        "UPDATE public.users SET password_hash = $1 WHERE id = $2 AND password_hash = $3",
+        [yeniHash, kayit.id, kayit.password_hash],
+      );
+      return rowCount === 1 ? { ok: true } : GECERSIZ_KIMLIK;
+    } catch {
+      return SERVIS_HATASI;
+    }
+  }
+
+  return { kullaniciKaydet, kullaniciDogrula, parolaDegistir };
 }
 
 module.exports = { kullaniciServisiOlustur };

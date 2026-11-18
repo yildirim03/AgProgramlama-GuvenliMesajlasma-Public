@@ -44,7 +44,7 @@
           <p class="aciklama" id="kasa-aciklama"></p>
           <form id="kasa-form" autocomplete="off">
             <label for="kasa-parolasi">Kasa parolası</label>
-            <input id="kasa-parolasi" type="password" placeholder="En az 15 karakter" maxlength="1024" required>
+            <input id="kasa-parolasi" type="password" placeholder="En az 10 karakter" maxlength="1024" required>
             <button class="birincil">Kasayı aç</button>
           </form>
           <button class="metin-dugme" id="kasa-cikis" type="button">Hesaptan çık</button>
@@ -63,7 +63,7 @@
           <div class="ben"><span class="avatar" id="ben-avatar" aria-hidden="true"></span><div><strong id="ben-ad"></strong><span class="durum"><span class="durum-nokta"></span><span id="sohbet-durum">TLS bağlı</span></span></div></div>
           <div class="hesap-islemleri">
             <button type="button" id="kendi-izim">Parmak izim</button>
-            <button type="button" id="kasa-parolasi-ac">Kasa parolası</button>
+            <button type="button" id="ayarlar-ac">Ayarlar</button>
             <button type="button" id="cikis">Çıkış yap</button>
           </div>
         </footer>
@@ -106,19 +106,35 @@
     <button type="button" class="metin-dugme" id="oturumu-uzat">Oturumu açık tut</button>
   </aside>
 
-  <dialog id="kasa-parolasi-pencere" aria-labelledby="kasa-parolasi-baslik">
+  <dialog id="ayarlar-pencere" aria-labelledby="ayarlar-baslik">
     <button type="button" class="kapat" aria-label="Pencereyi kapat">×</button>
-    <h2 id="kasa-parolasi-baslik">Kasa parolasını değiştir</h2>
-    <form id="kasa-parolasi-form" autocomplete="off">
+    <h2 id="ayarlar-baslik">Ayarlar</h2>
+    <div class="sekme" id="parola-sekmeleri" aria-label="Parola türü">
+      <button type="button" id="hesap-parolasi-sec" aria-pressed="true">Hesap parolası</button>
+      <button type="button" id="kasa-parolasi-sec" aria-pressed="false">Kasa parolası</button>
+    </div>
+    <div id="hesap-parolasi-paneli">
+      <p class="aciklama">Hesap parolasını değiştirdikten sonra yeniden giriş yapman gerekir.</p>
+      <form id="hesap-parolasi-form" autocomplete="off">
+        <label for="hesap-eski-parola">Mevcut hesap parolası</label>
+        <input id="hesap-eski-parola" type="password" maxlength="1024" required>
+        <label for="hesap-yeni-parola">Yeni hesap parolası</label>
+        <input id="hesap-yeni-parola" type="password" maxlength="1024" placeholder="En az 10 karakter" required>
+        <label for="hesap-yeni-tekrar">Yeni hesap parolası tekrar</label>
+        <input id="hesap-yeni-tekrar" type="password" maxlength="1024" required>
+        <button class="birincil">Hesap parolasını değiştir</button>
+      </form>
+    </div>
+    <form id="kasa-parolasi-form" autocomplete="off" hidden>
       <label for="kasa-eski-parola">Mevcut kasa parolası</label>
       <input id="kasa-eski-parola" type="password" maxlength="1024" required>
       <label for="kasa-yeni-parola">Yeni kasa parolası</label>
-      <input id="kasa-yeni-parola" type="password" maxlength="1024" placeholder="En az 15 karakter" required>
+      <input id="kasa-yeni-parola" type="password" maxlength="1024" placeholder="En az 10 karakter" required>
       <label for="kasa-yeni-tekrar">Yeni kasa parolası tekrar</label>
       <input id="kasa-yeni-tekrar" type="password" maxlength="1024" required>
-      <button class="birincil">Parolayı değiştir</button>
+      <button class="birincil">Kasa parolasını değiştir</button>
     </form>
-    <p class="bildirim" id="kasa-parolasi-bildirim" role="status" hidden></p>
+    <p class="bildirim" id="ayarlar-bildirim" role="status" hidden></p>
   </dialog>
 
   <dialog id="kisi-pencere" aria-labelledby="kisi-baslik">
