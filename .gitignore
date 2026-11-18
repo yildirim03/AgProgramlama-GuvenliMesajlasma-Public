@@ -28,3 +28,4 @@ coverage/
 # Parola korumalı istemci kasası
 *.kasa
 *.kasa.*.tmp
+AGENTS.md
