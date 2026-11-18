@@ -1,86 +1,24 @@
 const assert = require("node:assert/strict");
 const { once } = require("node:events");
-const net = require("node:net");
-const readline = require("node:readline");
-const { PassThrough } = require("node:stream");
+const tls = require("node:tls");
 const { StringDecoder } = require("node:string_decoder");
 const { test } = require("node:test");
 const { istemciBaslat } = require("../client/client");
 const {
   ISTEMCI_SATIR_SINIRI,
-  JOIN_ONAYI,
-  JOIN_RED,
-  KULLANICI_ADI_HATASI,
+  GIRIS_ONAYI,
+  KIMLIK_HATASI,
+  KIMLIK_KAPANISI,
+  GIRIS_GEREKLI,
+  GECERSIZ_KIMLIK,
   satirOkuyucu,
 } = require("../protocol");
-const { sunucuOlustur } = require("../server/server");
-
-// Bu testlerde doğrudan TCP kullanarak satır protokolünü TLS'ten bağımsız sınarız.
-function testIstemcisiniBaslat(ad, ayarlar) {
-  return istemciBaslat(ad, {
-    ...ayarlar,
-    host: "localhost",
-    testIcinBaglantiKur: net.createConnection,
-  });
-}
+const {
+  sertifika, testParolasi, dinle, baglan, katil, kimlikSatiri, satirlariOku, terminalIstemcisi,
+} = require("../test-destek/oturum");
 
 const testAyarlari = { timeout: 5000 };
-const onceJoin = "Önce JOIN işlemini tamamlamalısın.";
-
-// t test bağlamıdır. Verilen sunucuyu localhost'ta işletim sisteminin seçtiği boş portta açar.
-// Test sonunda açık soketleri kapatır ve sunucunun dinlemeyi bırakmasını bekler.
-async function dinle(t, sunucu = sunucuOlustur({
-  testIcinSunucuOlustur: (baglanti) => net.createServer(baglanti),
-})) {
-  const soketler = new Set();
-  sunucu.on("connection", (socket) => {
-    soketler.add(socket);
-    socket.once("close", () => soketler.delete(socket));
-  });
-  t.after(async () => {
-    for (const socket of soketler) socket.destroy();
-    if (sunucu.listening) {
-      await new Promise((resolve) => sunucu.close(resolve));
-    }
-  });
-  sunucu.listen(0, "localhost");
-  await once(sunucu, "listening");
-  return { sunucu, soketler, port: sunucu.address().port };
-}
-
-// giris akışından sıradaki satırı okuyan bir doğrulayıcı döndürür.
-// Beklenti olarak tam metin veya düzenli ifade alır.
-function satirlariOku(giris) {
-  const rl = readline.createInterface({ input: giris, crlfDelay: Infinity });
-  const satirlar = rl[Symbol.asyncIterator]();
-  return async (beklenen) => {
-    const { value, done } = await satirlar.next();
-    assert.equal(done, false, "Beklenen satır gelmeden akış kapandı.");
-    if (beklenen instanceof RegExp) {
-      assert.match(value, beklenen);
-    } else {
-      assert.equal(value, beklenen);
-    }
-  };
-}
-
-// Test için belirtilen porta ham TCP bağlantısı açar. JOIN öncesi senaryolar burada başlar.
-async function baglan(t, port) {
-  const socket = net.createConnection({ host: "localhost", port });
-  const kapandi = new Promise((resolve) => socket.once("close", resolve));
-  const oku = satirlariOku(socket);
-  t.after(() => socket.destroy());
-  await once(socket, "connect");
-  return { socket, oku, kapandi, yaz: (veri) => socket.write(veri) };
-}
-
-// Test için belirtilen porta bağlanır, ad ile JOIN gönderir ve onay gelince istemciyi döndürür.
-async function katil(t, port, ad) {
-  const istemci = await baglan(t, port);
-  istemci.yaz(`JOIN|${ad}\n`);
-  await istemci.oku(JOIN_ONAYI);
-  return istemci;
-}
+const terminalMenusu = "Kayıt için /kayit, giriş için /giris yaz.";
 
 test("Satır okuyucu bölünmüş UTF-8 metnini ve LF/CRLF satırlarını ayırır", () => {
   const satirlar = [];
@@ -111,36 +49,36 @@ test("Satır sınırı UTF-8 baytlarına göre uygulanır ve CRLF satırı sın�
   assert.equal(hataSayisi, 1);
 });
 
-test("JOIN öncesi broadcast, özel mesaj ve grup işlemleri engellenir", testAyarlari, async (t) => {
+test("Giriş öncesi broadcast, özel mesaj ve grup işlemleri engellenir", testAyarlari, async (t) => {
   const { port } = await dinle(t);
   const ali = await katil(t, port, "Ali");
   const selin = await katil(t, port, "Selin");
   const aday = await baglan(t, port);
 
   aday.yaz("erken yayın\n@Ali erken özel\n/grup-olustur ders\n/grup-katil ders\n/grup-mesaj ders erken\n");
-  for (let i = 0; i < 5; i++) await aday.oku(onceJoin);
+  for (let i = 0; i < 5; i++) await aday.oku(GIRIS_GEREKLI);
 
   ali.yaz("/grup-olustur ders\nbroadcast\n");
   await ali.oku("ders grubu oluşturuldu.");
   await selin.oku("Ali: broadcast");
 
-  aday.yaz("JOIN|Deniz\n");
-  await aday.oku(JOIN_ONAYI);
+  aday.yaz(kimlikSatiri("LOGIN", "Deniz"));
+  await aday.oku(GIRIS_ONAYI);
   aday.yaz("@Ali geçerli özel mesaj\n");
   await ali.oku("[Özel] Deniz: geçerli özel mesaj");
 });
 
-test("TCP sunucusu bölünmüş JOIN ile tek yazımdaki birden fazla mesajı işler", testAyarlari, async (t) => {
+test("Sunucu bölünmüş LOGIN ile tek yazımdaki birden fazla mesajı işler", testAyarlari, async (t) => {
   const { port } = await dinle(t);
   const alici = await katil(t, port, "Deniz");
   const gonderen = await baglan(t, port);
-  const join = Buffer.from("JOIN|Çağrı\r");
+  const komut = Buffer.from(kimlikSatiri("LOGIN", "Çağrı").replace(/\n$/, "\r\n"));
+  const kesim = Buffer.byteLength('LOGIN|["') + 1;
 
-  gonderen.yaz(join.subarray(0, 6));
-  gonderen.yaz(join.subarray(6));
-  gonderen.yaz("\nilk mesaj\r\n@Deniz ikinci mesaj\n");
-
-  await gonderen.oku(JOIN_ONAYI);
+  gonderen.yaz(komut.subarray(0, kesim));
+  gonderen.yaz(komut.subarray(kesim));
+  await gonderen.oku(GIRIS_ONAYI);
+  gonderen.yaz("ilk mesaj\r\n@Deniz ikinci mesaj\n");
   await alici.oku("Çağrı: ilk mesaj");
   await alici.oku("[Özel] Çağrı: ikinci mesaj");
 });
@@ -152,14 +90,15 @@ test("Geçersiz, fazla uzun ve kullanımda olan adlar reddedilir", testAyarlari,
 
   for (const ad of ["", "iki kelime", "ad|soyad", "Ali\u0000", "a".repeat(33)]) {
     const istemci = await baglan(t, port);
-    istemci.yaz(`JOIN|${ad}\nJOIN|Sonraki\nkesinlikle iletilmemeli\n`);
-    await istemci.oku(JOIN_RED + KULLANICI_ADI_HATASI);
+    istemci.yaz(kimlikSatiri("LOGIN", ad));
+    await istemci.oku(KIMLIK_HATASI + GECERSIZ_KIMLIK);
+    istemci.socket.end();
     await istemci.kapandi;
   }
 
   const cakisan = await baglan(t, port);
-  cakisan.yaz("JOIN|Is\u0327ıl\n");
-  await cakisan.oku(JOIN_RED + "Kullanıcı adı zaten kullanımda.");
+  cakisan.yaz(kimlikSatiri("LOGIN", "Is\u0327ıl"));
+  await cakisan.oku(KIMLIK_KAPANISI + "Bu hesabın zaten açık bir oturumu var.");
   await cakisan.kapandi;
 
   const gonderen = await katil(t, port, "Sonraki");
@@ -198,9 +137,11 @@ test("Grup oluşturma, katılma ve üye denetimi çalışır", testAyarlari, asy
 });
 
 test("Normal ve ani kopuş adları ve üyelikleri temizler, boş gruplar yeniden oluşturulur", testAyarlari, async (t) => {
-  const { port, soketler } = await dinle(t);
+  const { port, sunucu } = await dinle(t);
   const kurucu = await katil(t, port, "Ali");
+  const uyeBaglantisi = once(sunucu, "secureConnection");
   const uye = await katil(t, port, "Ece");
+  const [sunucuSoketi] = await uyeBaglantisi;
   kurucu.yaz("/grup-olustur ders\n");
   await kurucu.oku("ders grubu oluşturuldu.");
   uye.yaz("/grup-katil ders\n");
@@ -212,11 +153,9 @@ test("Normal ve ani kopuş adları ve üyelikleri temizler, boş gruplar yeniden
   yeniden.yaz("/grup-mesaj ders eski üyelik\n");
   await yeniden.oku("Bu grubun üyesi değilsin.");
 
-  // Yeniden JOIN denemesinden önce kopuşun sunucu tarafında işlendiğinden emin ol.
-  const sunucuSoketi = [...soketler].find((socket) => socket.remotePort === uye.socket.localPort);
-  assert.ok(sunucuSoketi);
+  // Yeni oturumdan önce TLS soketinin sunucuda kapandığını bekle.
   const sunucudaKapandi = new Promise((resolve) => sunucuSoketi.once("close", resolve));
-  uye.socket.resetAndDestroy();
+  uye.socket.destroy();
   await sunucudaKapandi;
   const tekrarKatilan = await katil(t, port, "Ece");
   tekrarKatilan.yaz("/grup-katil ders\n/grup-olustur ders\n");
@@ -224,12 +163,12 @@ test("Normal ve ani kopuş adları ve üyelikleri temizler, boş gruplar yeniden
   await tekrarKatilan.oku("ders grubu oluşturuldu.");
 });
 
-test("Tekrarlanan JOIN bağlantıyı kapatır ve arkadaki komut işlenmez", testAyarlari, async (t) => {
+test("Oturum açıkken eski JOIN bağlantıyı kapatır ve arkadaki komut işlenmez", testAyarlari, async (t) => {
   const { port } = await dinle(t);
   const ali = await katil(t, port, "Ali");
   const gozlemci = await katil(t, port, "Deniz");
   ali.yaz("JOIN|Yeni\n/grup-olustur ders\niletilmemeli\n");
-  await ali.oku(JOIN_RED + "JOIN işlemi zaten tamamlandı.");
+  await ali.oku(KIMLIK_KAPANISI + "JOIN kaldırıldı. LOGIN ile giriş yap.");
   await ali.kapandi;
 
   const yeniden = await katil(t, port, "Ali");
@@ -247,23 +186,22 @@ test("Sonlandırılmamış büyük mesaj reddedilir ve kullanıcı adı serbest 
   await katil(t, port, "Ali");
 });
 
-test("İstemci JOIN onayından sonra gönderir, gelen satırları ayırır ve kapanır", testAyarlari, async (t) => {
-  const { sunucu, port } = await dinle(t, net.createServer());
-  // PassThrough akışları, terminal girişini ve çıktılarını testin yönetmesini sağlar.
-  const giris = new PassThrough();
-  const cikis = new PassThrough();
-  const hataCikisi = new PassThrough();
+test("İstemci LOGIN onayından sonra gönderir, gelen satırları ayırır ve kapanır", testAyarlari, async (t) => {
+  const { sunucu, port } = await dinle(t, tls.createServer(sertifika));
+  const baglanti = once(sunucu, "secureConnection");
+  const { giris, cikis, hataCikisi, sonuc } = terminalIstemcisi(t, "Çağrı", { port });
   const oku = satirlariOku(cikis);
-
-  const baglanti = once(sunucu, "connection");
-  const sonuc = testIstemcisiniBaslat("Çağrı", { port, giris, cikis, hataCikisi });
   const [socket] = await baglanti;
   const istemcidenOku = satirlariOku(socket);
-  await istemcidenOku("JOIN|Çağrı");
+  await oku(terminalMenusu);
 
   giris.write("erken mesaj\r\n");
-  await oku("Mesaj göndermek için JOIN onayını bekle.");
-  const yanit = Buffer.from("JOIN_OK\r\nÇağrı: bir\nikinci satır\r\n");
+  await oku(GIRIS_GEREKLI);
+  giris.write(`/giris\r\n${testParolasi}\r\n`);
+  await oku("Parola: ");
+  await istemcidenOku(kimlikSatiri("LOGIN", "Çağrı").slice(0, -1));
+
+  const yanit = Buffer.from("LOGIN_OK\r\nÇağrı: bir\nikinci satır\r\n");
   socket.write(yanit.subarray(0, 10));
   socket.write(yanit.subarray(10));
   await oku("Çağrı olarak sunucuya katıldın.");
@@ -281,32 +219,25 @@ test("İstemci JOIN onayından sonra gönderir, gelen satırları ayırır ve ka
   assert.equal(hataCikisi.read(), null);
 });
 
-test("İstemci reddedilen JOIN nedenini gösterir ve hata koduyla kapanır", testAyarlari, async (t) => {
+test("İstemci reddedilen oturum nedenini gösterir ve hata koduyla kapanır", testAyarlari, async (t) => {
   const { port } = await dinle(t);
   await katil(t, port, "Ali");
-  const hataCikisi = new PassThrough();
-  const sonuc = await testIstemcisiniBaslat("Ali", {
-    port,
-    giris: new PassThrough(),
-    cikis: new PassThrough(),
-    hataCikisi,
-  });
-  assert.equal(sonuc, 1);
-  assert.match(hataCikisi.read().toString(), /Kullanıcı adı zaten kullanımda/);
+  const istemci = terminalIstemcisi(t, "Ali", { port });
+  const oku = satirlariOku(istemci.cikis);
+  await oku(terminalMenusu);
+  istemci.giris.write(`/giris\n${testParolasi}\n`);
+  assert.equal(await istemci.sonuc, 1);
+  assert.match(istemci.hataCikisi.read().toString(), /zaten açık bir oturumu var/);
 });
 
 test("İstemci eksik kullanıcı adını ve bağlantı reddini anlaşılır bildirir", testAyarlari, async (t) => {
   const { sunucu, port } = await dinle(t);
   await new Promise((resolve) => sunucu.close(resolve));
-  const akislar = {
-    port,
-    giris: new PassThrough(),
-    cikis: new PassThrough(),
-    hataCikisi: new PassThrough(),
-  };
+  const eksik = terminalIstemcisi(t, undefined, { port });
+  assert.equal(await eksik.sonuc, 1);
+  assert.match(eksik.hataCikisi.read().toString(), /npm run client/);
 
-  assert.equal(await testIstemcisiniBaslat(undefined, akislar), 1);
-  assert.match(akislar.hataCikisi.read().toString(), /npm run client/);
-  assert.equal(await testIstemcisiniBaslat("Ali", akislar), 1);
-  assert.match(akislar.hataCikisi.read().toString(), /Sunucuya bağlanılamadı/);
+  const kapali = terminalIstemcisi(t, "Ali", { port });
+  assert.equal(await kapali.sonuc, 1);
+  assert.match(kapali.hataCikisi.read().toString(), /Sunucuya bağlanılamadı/);
 });

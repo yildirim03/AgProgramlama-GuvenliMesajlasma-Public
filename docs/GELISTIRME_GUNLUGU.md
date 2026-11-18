@@ -158,3 +158,36 @@ Normal sunucu ve istemci bağlantıları artık TLS gerektiriyor. İstemci güve
 - **TLS el sıkışması.** `node:tls` önce güvenli kanalı kurar. Sunucu sertifikasını sunar. İstemci sertifikaya güvenip güvenmediğini ve bağlandığı DNS adı veya IP'nin sertifikayla eşleşip eşleşmediğini kontrol eder.
 - **TLS ve JOIN.** `tlsBaglantisiKur()` doğrulama tamamlanınca JOIN satırının gönderilmesine izin verir. `tlsSunucusuOlustur()` da yalnızca el sıkışmayı tamamlayan bağlantıları mesaj işleyicisine verir. Satır ayrıştırma ve mesaj yönlendirme aynı protokolü kullanır.
 - **Koruma sınırı.** TLS ağdaki aktarımı şifreler. Sunucu mesajı çözümleyip yönlendirdiği için bu aşamadaki kanal istemci ile sunucu arasındadır.
+
+## 2026-11-18 · TLS üzerinden kullanıcı kaydı ve giriş
+
+**Git dalı** `feature/tls-kullanici-giris`.
+
+### Değişen dosyalar ve eklenen fonksiyonlar
+
+- `protocol.js` içindeki `kimlikKomutunuAyir()` ve `kimlikBilgileriniOku()` kayıt ve giriş komutlarını sohbetten ayırır, JSON yükünü denetler. Mevcut bayt sınırı ve LF/CRLF ayrıştırması korunur.
+- `server/server.js` içindeki `kimligiIsle()` mevcut kayıt ve parola doğrulama servisini çağırır. `LOGIN_OK` öncesinde mesajlaşma kapalıdır ve eski JOIN komutu bağlantıyı kapatır. UTF-8 hataları, yarım kalmış istekler ve gecikerek dönen doğrulama sonuçları denetlenir. `server/kimlik-siniri.js` aynı adresten yeniden bağlanıldığında deneme sayısının sıfırlanmasını engeller.
+- `db/connection.js` havuz ayarlarını çağırandan alır. `sunucuyuBaslat()` tek bir PostgreSQL havuzuyla kullanıcı tablosunu denetler, sorgu bekleme sürelerini sınırlar ve kapanışta havuzu kapatır. Mevcut şema ve parametreli sorgular kullanılır.
+- `client/client.js`, sertifika doğrulandıktan sonra `/kayit` ve `/giris` seçeneklerini açar. Terminalde parola yankılanmaz ve giriş geçmişine yazılmaz. `server/parola.js`, istemciyle aynı UTF-8 bayt sınırını kullanarak mevcut scrypt doğrulamasını sürdürür.
+- TCP protokolü ve TLS testleri yeni oturum kurallarına uyarlandı. `test/kimlik.test.js` sekiz yeni senaryo içerir. `test-destek/` test sertifikalarını ve sentetik hesapları sağlar. `integration/kullanici-servisi.pg.js` gerçek PostgreSQL ile TLS akışını ayrıca sınar. `README.md` terminal ve protokol kullanımını açıklar.
+
+### Test sonuçları
+
+- `npm test`, macOS'ta Node.js v25.9.0 ile çalıştırıldı. **35 başarılı, 0 başarısız.** Mevcut 27 senaryo ve 8 yeni test geçti. Yeni testler parolasız JOIN, kayıt ve giriş ayrımı, deneme sınırları, zaman aşımı, bozuk UTF-8, satır boyutu ve gizli terminal girişini kapsıyor.
+- `npm run test:db`, yalıtılmış PostgreSQL 18.7 örneğinde çalıştırıldı. **3 başarılı, 0 başarısız.** Yeni TLS senaryosu kayıt, yanlış ve doğru parola, başarılı girişten sonra özel mesaj ve veritabanında hash saklanmasını doğruladı. Test kayıtlarının geri alındığı kontrol edildi.
+- Normal sunucu ve istemci komutları geçici PostgreSQL ve gerçek bir macOS terminaliyle ayrıca sınandı. Parola yankısı, veritabanına ulaşılamadığında başlangıç hatası ve sinyalle güvenli kapanış kontrol edildi.
+
+### Açık işler ve sıradaki adımlar
+
+- Windows'ta doğrudan terminal çalıştırması ve macOS ile Windows arasında gerçek ağ denemesi henüz doğrulanmadı.
+- Çevrimdışı teslimat ve uçtan uca şifreleme ileriki aşamalara bırakıldı.
+
+### Proje Takip Özeti
+
+TLS doğrulaması üzerinden kayıt ve parola ile giriş eklendi. Sohbet yalnız açık oturumda çalışır. Sunucu PostgreSQL havuzunu kullanır, kimlik denemelerini ve bekleme süresini sınırlar. Mevcut 27 senaryo, 8 yeni test ve 3 ayrı veritabanı testi geçti.
+
+### Hocam sorarsa nasıl açıklarım?
+
+- **TLS ve hesap doğrulama.** TLS, istemci ile sunucu arasındaki kanalı korur ve istemciye sunucu sertifikasını doğrulatır. `LOGIN` ise veritabanındaki hesap için aday parolayı denetler. Sunucu sadece doğru parola onaylandığında o soketi hesaba bağlar.
+- **Satır protokolü.** JSON dizisi, parola içindeki ayraçları ve satır sonlarını kaçış karakterleriyle temsil eder. Tam UTF-8 satırı gelmeden kayıt veya giriş çalışmaz.
+- **PostgreSQL ve hash.** Sunucu bağlantı havuzu üzerinden hazır kullanıcı servisini çağırır. Veritabanı, parola yerine mevcut scrypt modülünün ürettiği salt ve hash kaydını tutar.
