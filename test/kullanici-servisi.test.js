@@ -18,10 +18,10 @@ test("Aynı parola için her kayıt farklı bir salt ve hash üretir", async () 
 });
 
 test("Parola sınırları karakter sayısını ve UTF-8 baytlarını ayrı denetler", async () => {
-  for (const girdi of ["a".repeat(14), "🔑".repeat(257), "a".repeat(15) + "\uD800", null, 123]) {
+  for (const girdi of ["a".repeat(9), "🔑".repeat(257), "a".repeat(15) + "\uD800", null, 123]) {
     assert.equal(await parolaHashle(girdi), null);
   }
-  const altSinir = "🔑".repeat(15);
+  const altSinir = "🔑".repeat(10);
   const ustSinir = "🔑".repeat(256);
   assert.equal(await parolaDogrula(altSinir, await parolaHashle(altSinir)), true);
   assert.equal(await parolaDogrula(ustSinir, await parolaHashle(ustSinir)), true);

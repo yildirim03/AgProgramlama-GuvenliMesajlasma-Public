@@ -14,8 +14,11 @@ const {
   satirOkuyucu,
 } = require("../protocol");
 const {
-  sertifika, testParolasi, dinle, baglan, katil, kimlikSatiri, satirlariOku, terminalIstemcisi,
+  sertifika, testParolasi, testKasaParolasi, dinle, baglan, katil, kimlikSatiri, satirlariOku, terminalIstemcisi, testKimligi,
 } = require("../test-destek/oturum");
+
+const { demetOlustur, demetiDogrula, mesajiAc } = require("../e2e/kriptografi");
+const { cerceveOku, cerceveYaz } = require("../e2e/tasima");
 
 const testAyarlari = { timeout: 5000 };
 const terminalMenusu = "Kayıt için /kayit, giriş için /giris yaz.";
@@ -58,13 +61,15 @@ test("Giriş öncesi broadcast, özel mesaj ve grup işlemleri engellenir", test
   aday.yaz("erken yayın\n@Ali erken özel\n/grup-olustur ders\n/grup-katil ders\n/grup-mesaj ders erken\n");
   for (let i = 0; i < 5; i++) await aday.oku(GIRIS_GEREKLI);
 
-  ali.yaz("/grup-olustur ders\nbroadcast\n");
+  await ali.sohbet("/grup-olustur ders");
   await ali.oku("ders grubu oluşturuldu.");
+  await ali.sohbet("broadcast");
   await selin.oku("Ali: broadcast");
 
   aday.yaz(kimlikSatiri("LOGIN", "Deniz"));
   await aday.oku(GIRIS_ONAYI);
-  aday.yaz("@Ali geçerli özel mesaj\n");
+  await aday.hazirla("Deniz");
+  await aday.sohbet("@Ali geçerli özel mesaj");
   await ali.oku("[Özel] Deniz: geçerli özel mesaj");
 });
 
@@ -78,7 +83,9 @@ test("Sunucu bölünmüş LOGIN ile tek yazımdaki birden fazla mesajı işler",
   gonderen.yaz(komut.subarray(0, kesim));
   gonderen.yaz(komut.subarray(kesim));
   await gonderen.oku(GIRIS_ONAYI);
-  gonderen.yaz("ilk mesaj\r\n@Deniz ikinci mesaj\n");
+  await gonderen.hazirla("Çağrı");
+  await gonderen.sohbet("ilk mesaj");
+  await gonderen.sohbet("@Deniz ikinci mesaj");
   await alici.oku("Çağrı: ilk mesaj");
   await alici.oku("[Özel] Çağrı: ikinci mesaj");
 });
@@ -102,7 +109,7 @@ test("Geçersiz, fazla uzun ve kullanımda olan adlar reddedilir", testAyarlari,
   await cakisan.kapandi;
 
   const gonderen = await katil(t, port, "Sonraki");
-  gonderen.yaz("geçerli\n");
+  await gonderen.sohbet("geçerli");
   await gozlemci.oku("Sonraki: geçerli");
 });
 
@@ -112,7 +119,7 @@ test("Özel mesaj NFC biçiminden ve 32 karakterlik kullanıcı adından gönder
   const gonderen = await katil(t, port, ad);
   const alici = await katil(t, port, "Çağrı");
 
-  gonderen.yaz("@C\u0327ag\u0306rı selam\n");
+  await gonderen.sohbet("@C\u0327ag\u0306rı selam");
   await alici.oku(`[Özel] ${ad}: selam`);
 });
 
@@ -122,44 +129,52 @@ test("Grup oluşturma, katılma ve üye denetimi çalışır", testAyarlari, asy
   const can = await katil(t, port, "Can");
   const ada = await katil(t, port, "Ada");
 
-  ece.yaz("/grup-olustur ders\n");
+  await ece.sohbet("/grup-olustur ders");
   await ece.oku("ders grubu oluşturuldu.");
-  can.yaz("/grup-olustur ders\n/grup-katil eksik\n/grup-mesaj ders izinsiz\n/grup-katil ders\n/grup-katil ders\n");
+  for (const komut of ["/grup-olustur ders", "/grup-katil eksik", "/grup-mesaj ders izinsiz", "/grup-katil ders", "/grup-katil ders"]) {
+    await can.sohbet(komut);
+  }
   await can.oku("Bu grup zaten var.");
   await can.oku("Böyle bir grup bulunamadı.");
   await can.oku("Bu grubun üyesi değilsin.");
   await can.oku("ders grubuna katıldın.");
   await can.oku("Zaten bu grubun üyesisin.");
 
-  ece.yaz("/grup-mesaj ders ekip selam\n@Ada kişisel selam\n");
+  await ece.sohbet("/grup-mesaj ders ekip selam");
+  await ece.sohbet("@Ada kişisel selam");
   await can.oku("[ders] Ece: ekip selam");
   await ada.oku("[Özel] Ece: kişisel selam");
 });
 
-test("Normal ve ani kopuş adları ve üyelikleri temizler, boş gruplar yeniden oluşturulur", testAyarlari, async (t) => {
+test("Normal ve ani kopuş oturumu temizler, grup üyeliği açık ayrılmaya kadar korunur", testAyarlari, async (t) => {
   const { port, sunucu } = await dinle(t);
   const kurucu = await katil(t, port, "Ali");
   const uyeBaglantisi = once(sunucu, "secureConnection");
   const uye = await katil(t, port, "Ece");
   const [sunucuSoketi] = await uyeBaglantisi;
-  kurucu.yaz("/grup-olustur ders\n");
+  await kurucu.sohbet("/grup-olustur ders");
   await kurucu.oku("ders grubu oluşturuldu.");
-  uye.yaz("/grup-katil ders\n");
+  await uye.sohbet("/grup-katil ders");
   await uye.oku("ders grubuna katıldın.");
 
   kurucu.socket.end();
   await kurucu.kapandi;
   const yeniden = await katil(t, port, "Ali");
-  yeniden.yaz("/grup-mesaj ders eski üyelik\n");
-  await yeniden.oku("Bu grubun üyesi değilsin.");
+  await yeniden.sohbet("/grup-katil ders");
+  await yeniden.oku("Zaten bu grubun üyesisin.");
 
   // Yeni oturumdan önce TLS soketinin sunucuda kapandığını bekle.
   const sunucudaKapandi = new Promise((resolve) => sunucuSoketi.once("close", resolve));
   uye.socket.destroy();
   await sunucudaKapandi;
   const tekrarKatilan = await katil(t, port, "Ece");
-  tekrarKatilan.yaz("/grup-katil ders\n/grup-olustur ders\n");
-  await tekrarKatilan.oku("Böyle bir grup bulunamadı.");
+  await tekrarKatilan.sohbet("/grup-katil ders");
+  await tekrarKatilan.oku("Zaten bu grubun üyesisin.");
+  await yeniden.sohbet("/grup-ayril ders");
+  await yeniden.oku("ders grubundan ayrıldın.");
+  await tekrarKatilan.sohbet("/grup-ayril ders");
+  await tekrarKatilan.oku("ders grubundan ayrıldın.");
+  await tekrarKatilan.sohbet("/grup-olustur ders");
   await tekrarKatilan.oku("ders grubu oluşturuldu.");
 });
 
@@ -172,8 +187,9 @@ test("Oturum açıkken eski JOIN bağlantıyı kapatır ve arkadaki komut işlen
   await ali.kapandi;
 
   const yeniden = await katil(t, port, "Ali");
-  yeniden.yaz("/grup-katil ders\n@Deniz merhaba\n");
+  await yeniden.sohbet("/grup-katil ders");
   await yeniden.oku("Böyle bir grup bulunamadı.");
+  await yeniden.sohbet("@Deniz merhaba");
   await gozlemci.oku("[Özel] Ali: merhaba");
 });
 
@@ -205,13 +221,43 @@ test("İstemci LOGIN onayından sonra gönderir, gelen satırları ayırır ve k
   socket.write(yanit.subarray(0, 10));
   socket.write(yanit.subarray(10));
   await oku("Çağrı olarak sunucuya katıldın.");
-  await oku("Çağrı: bir");
-  await oku("ikinci satır");
+  await oku("Anahtar parolası: Sunucu bildirimi: Çağrı: bir");
+  await oku("Sunucu bildirimi: ikinci satır");
+  giris.write(`${testParolasi}\r\n`);
+  await oku("");
+  await oku(/Anahtar parolası hesap parolasından farklı olmalı/);
+  giris.write(`${testKasaParolasi}\r\n`);
+  await oku("Anahtar parolası: ");
+
+  async function istekBekle(komut) {
+    let istek;
+    await istemcidenOku((satir) => { istek = cerceveOku(satir); });
+    assert.equal(istek[1], komut);
+    return istek;
+  }
+  function cevap(id, veri) {
+    socket.write(cerceveYaz(["sonuc", id, veri]) + "\n");
+  }
+  const [anahtarId, , demet] = await istekBekle("anahtar-yayimla");
+  const kaynak = demetiDogrula(demet);
+  cevap(anahtarId, kaynak.parmakIzi);
+  await oku("Şifreli oturum hazır.");
+  await oku(/^Parmak izin /);
+  const [bekleyenId] = await istekBekle("bekleyen");
+  cevap(bekleyenId, { paketler: [], sonraki: null });
+  socket.write("Deniz: imzasız sahte mesaj\n");
+  await oku("Sunucu bildirimi: Deniz: imzasız sahte mesaj");
 
   giris.write("a".repeat(ISTEMCI_SATIR_SINIRI + 1) + "\n");
   await oku(/Mesaj en fazla 8192 bayt/);
   giris.write("geçerli mesaj\r\n");
-  await istemcidenOku("geçerli mesaj");
+  const [hedefId] = await istekBekle("hedefler");
+  const deniz = testKimligi("Deniz");
+  const denizDemeti = demetOlustur("Deniz", deniz);
+  cevap(hedefId, { demetler: [denizDemeti], surum: null });
+  const [mesajId, , , , , paketler] = await istekBekle("gonder");
+  assert.equal(mesajiAc(paketler[0], kaynak, demetiDogrula(denizDemeti), deniz), "geçerli mesaj");
+  cevap(mesajId, "Mesaj kabul edildi.");
 
   socket.end();
   await oku("Sunucu bağlantısı kapandı.");
@@ -240,4 +286,14 @@ test("İstemci eksik kullanıcı adını ve bağlantı reddini anlaşılır bild
   const kapali = terminalIstemcisi(t, "Ali", { port });
   assert.equal(await kapali.sonuc, 1);
   assert.match(kapali.hataCikisi.read().toString(), /Sunucuya bağlanılamadı/);
+});
+
+test("Satır okuyucu şifreli önek bölündüğünde geniş sınırı yalnız o çerçeveye uygular", () => {
+  const satirlar = [];
+  let asildi = 0;
+  const oku = satirOkuyucu(8, (satir) => satirlar.push(satir), () => asildi++, { onek: "E2E|", sinir: 16 });
+  oku("E2");
+  oku("E|uzunmetin\n123456789\n");
+  assert.deepEqual(satirlar, ["E2E|uzunmetin"]);
+  assert.equal(asildi, 1);
 });

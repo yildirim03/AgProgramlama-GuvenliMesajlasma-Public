@@ -49,9 +49,9 @@ function kimlikBilgileriniOku(veri) {
  * UTF-8 metin parçalarını alan bir soket veri işleyicisi döndürür.
  * sinir satırın bayt cinsinden üst sınırıdır ve eksik satırın tamponda büyümesini sınırlar.
  * satirGeldi her tam satırı alır. false dönerse satır işleme durur.
- * Bayt sınırı aşılırsa sinirAsildi çağrılır.
+ * Bayt sınırı aşılırsa sinirAsildi çağrılır. buyukCerceve yalnızca belirtilen öneğin sınırını artırır.
  */
-function satirOkuyucu(sinir, satirGeldi, sinirAsildi) {
+function satirOkuyucu(sinir, satirGeldi, sinirAsildi, buyukCerceve) {
   let tampon = "";
   let tamponBayt = 0;
   let durdu = false;
@@ -67,7 +67,10 @@ function satirOkuyucu(sinir, satirGeldi, sinirAsildi) {
       tamponBayt += Buffer.byteLength(parca);
 
       // CRLF bölündüğünde sondaki CR, sonraki parçaya kadar satır sonu olabilir.
-      if (tamponBayt - (crVar ? 1 : 0) > sinir) {
+      const satirSiniri = buyukCerceve && (buyukCerceve.etkin?.() ?? true)
+        && (tampon.slice(0, buyukCerceve.onek.length) + parca.slice(0, buyukCerceve.onek.length)).startsWith(buyukCerceve.onek)
+        ? buyukCerceve.sinir : sinir;
+      if (tamponBayt - (crVar ? 1 : 0) > satirSiniri) {
         durdu = true;
         tampon = "";
         sinirAsildi();

@@ -81,7 +81,8 @@ test("PostgreSQL ve TLS: satır protokolü ile kayıt, doğrulama ve mesajlaşma
     await baglanti.oku(KIMLIK_HATASI + GECERSIZ_KIMLIK);
     baglanti.yaz(kimlikSatiri("LOGIN", ad, testParolasi));
     await baglanti.oku(GIRIS_ONAYI);
-    baglanti.yaz(`@${ad} TLS ve PostgreSQL hazır\n`);
+    await baglanti.hazirla(ad);
+    await baglanti.sohbet(`@${ad} TLS ve PostgreSQL hazır`);
     await baglanti.oku(`[Özel] ${ad}: TLS ve PostgreSQL hazır`);
 
     const { rows } = await istemci.query("SELECT password_hash FROM public.users WHERE username = $1", [ad]);

@@ -4,10 +4,13 @@ const { pgHavuzuOlustur } = require("./connection");
 
 // Şemayı tek sorguda uygular. Komut biterken bağlantı havuzunu her durumda kapatır.
 async function semayiKur() {
-  const sql = await readFile(join(__dirname, "schema.sql"), "utf8");
+  const [sql, e2e] = await Promise.all(
+    ["schema.sql", "e2e-v1.sql"].map((dosya) => readFile(join(__dirname, dosya), "utf8")),
+  );
   const havuz = pgHavuzuOlustur();
   try {
     await havuz.query(sql);
+    await havuz.query(e2e);
   } finally {
     await havuz.end();
   }

@@ -1,6 +1,15 @@
 # Geliştirme Günlüğü
 
-Her önemli görev için yeni bir kayıt eklenir. Kayıtlar, yapılan değişiklikleri, doğrulanan sonuçları ve açık işleri bir sonraki geliştirmeye aktarır.
+Yeni görevleri sona ekle. Geçmiş gerekirse ilgili kaydı veya son bölümü incele. Teknik ayrıntılar için [README](../README.md) ve kaynak kod yorumlarını kullan.
+
+```markdown
+## YYYY-MM-DD · Görev adı
+
+- **Dal** Git dalı
+- **Değişiklikler** Değişen dosyalar ve önemli etkileri
+- **Testler** Bu görevde çalıştırılan komutlar ve sonuçları
+- **Açık işler** Bilinen hatalar, eksik testler, doğrulanmamış veya tamamlanmamış işler
+```
 
 ## 2026-11-18 · TCP altyapısının tamamlanması
 
@@ -191,3 +200,24 @@ TLS doğrulaması üzerinden kayıt ve parola ile giriş eklendi. Sohbet yalnız
 - **TLS ve hesap doğrulama.** TLS, istemci ile sunucu arasındaki kanalı korur ve istemciye sunucu sertifikasını doğrulatır. `LOGIN` ise veritabanındaki hesap için aday parolayı denetler. Sunucu sadece doğru parola onaylandığında o soketi hesaba bağlar.
 - **Satır protokolü.** JSON dizisi, parola içindeki ayraçları ve satır sonlarını kaçış karakterleriyle temsil eder. Tam UTF-8 satırı gelmeden kayıt veya giriş çalışmaz.
 - **PostgreSQL ve hash.** Sunucu bağlantı havuzu üzerinden hazır kullanıcı servisini çağırır. Veritabanı, parola yerine mevcut scrypt modülünün ürettiği salt ve hash kaydını tutar.
+
+## 2026-11-18 · Talimat ve dokümantasyon sadeleştirmesi
+
+- **Dal** `main`
+- **Değişiklikler** `AGENTS.md` kısaltıldı. Günlüğe kısa kayıt şablonu eklendi. `README.md` ortak kurulum ve test adımlarını birleştiriyor.
+- **Testler** `npm test` ile 35/35 geçti. Ayrı PostgreSQL testleri bu görevde çalıştırılmadı.
+- **Açık işler** Bu görevden kalan iş yok.
+
+## 2026-11-18 · E2E mesajlaşma ve çevrimdışı teslim
+
+- **Dal** `main`
+- **Değişiklikler** İstemci kasası ve parmak izi doğrulaması, alıcıya özel imzalı E2E zarfları, kalıcı grup üyeliği ve SHA-256 denetimli teslim kuyruğu eklendi. `db/e2e-v1.sql` geçişi eski satırları korur. Hesap parolası alt sınırı 10 karaktere indirildi. README, protokol ve koruma sınırlarını açıklar. AGENTS.md kısaltıldı.
+- **Testler** macOS'ta `npm test` 44/44, yalıtılmış PostgreSQL 18.7 ile `npm run test:db` 4/4 geçti. Geçiş iki kez uygulandı. Normal istemci kasası, alıcının yeniden bağlanması, teslim onayı ve SIGTERM ile kapanış ayrıca doğrulandı.
+- **Açık işler** Windows'ta doğrudan çalıştırma doğrulanmadı. İleri gizlilik, otomatik anahtar rotasyonu ve çoklu cihaz eşitlemesi uygulanmadı. Mevcut çalışma veritabanına geçiş uygulanmadı.
+
+## 2026-11-18 · Grup adı kurallarının tutarlı hale getirilmesi
+
+- **Dal** `feature/backend-tamamlama`
+- **Değişiklikler** Yeni grup adları istemcide ve sunucuda doğrulanır. Mevcut boşluklu adlar çift tırnakla kullanılabilir, eski imzalı zarflar doğrulanmaya devam eder.
+- **Testler** `npm test` 47/47 geçti. PostgreSQL testleri bu görevde çalıştırılmadı.
+- **Açık işler** Bu düzeltmeden kalan iş yok.

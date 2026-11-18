@@ -1,6 +1,9 @@
 const { once } = require("node:events");
 const tls = require("node:tls");
 const { pgHavuzuOlustur } = require("../db/connection");
+const { mesajDeposuOlustur } = require("./mesaj-deposu");
+const { sifreliSohbetOlustur } = require("./sifreli-sohbet");
+const { E2E_ONEK, E2E_SATIR_SINIRI, cerceveOku } = require("../e2e/tasima");
 const { adresSiniriOlustur } = require("./kimlik-siniri");
 const { kullaniciServisiOlustur } = require("./kullanici-servisi");
 const { YEREL_ADRES, sohbetPortunuOku, tlsDosyasiOku } = require("../tls/ayar");
@@ -14,7 +17,6 @@ const {
   KIMLIK_KAPANISI,
   GIRIS_GEREKLI,
   GECERSIZ_KIMLIK,
-  kullaniciAdiniDogrula,
   kimlikKomutunuAyir,
   kimlikBilgileriniOku,
   satirOkuyucu,
@@ -41,9 +43,9 @@ function tlsSunucusuOlustur(baglanti, { key, cert }) {
 }
 
 // kullaniciServisi, TLS üzerinden gelen kayıt ve giriş isteklerini doğrular.
-function sunucuOlustur({ key, cert, kullaniciServisi, kimlikSuresiMs = KIMLIK_BEKLEME_MS }) {
+function sunucuOlustur({ key, cert, kullaniciServisi, mesajDeposu, kimlikSuresiMs = KIMLIK_BEKLEME_MS }) {
   const kullanicilar = new Map();
-  const gruplar = new Map();
+  const sifreliKomutuIsle = sifreliSohbetOlustur(mesajDeposu, kullanicilar);
   const adresDenemesineIzinVer = adresSiniriOlustur();
   let devamEdenIslem = 0;
 
@@ -52,6 +54,8 @@ function sunucuOlustur({ key, cert, kullaniciServisi, kimlikSuresiMs = KIMLIK_BE
     let kapaniyor = false;
     let deneme = 0;
     let islemBekliyor = false;
+    let sohbetKuyrugu = Promise.resolve();
+    let kuyrukBoyutu = 0;
 
     // Süre, TLS tamamlanınca başlar. Yeni deneme süreyi uzatmaz.
     const kimlikSuresi = setTimeout(() => {
@@ -59,7 +63,7 @@ function sunucuOlustur({ key, cert, kullaniciServisi, kimlikSuresiMs = KIMLIK_BE
     }, kimlikSuresiMs);
 
     // Hata, veri akışının sonu ve soketin kapanması aynı temizliği tetikleyebilir.
-    // kapaniyor işareti temizliği tek seferle sınırlar. Son üye ayrıldığında grup silinir.
+    // Oturum kapanır, hesap bazlı grup üyeliği veritabanında kalır.
     function baglantiyiTemizle() {
       if (kapaniyor) return;
       kapaniyor = true;
@@ -67,10 +71,6 @@ function sunucuOlustur({ key, cert, kullaniciServisi, kimlikSuresiMs = KIMLIK_BE
       if (kullaniciAdi === null) return;
 
       kullanicilar.delete(kullaniciAdi);
-      for (const [grupAdi, uyeler] of gruplar) {
-        uyeler.delete(socket);
-        if (uyeler.size === 0) gruplar.delete(grupAdi);
-      }
       console.log(`${kullaniciAdi} bağlantıyı kapattı.`);
     }
 
@@ -173,80 +173,25 @@ function sunucuOlustur({ key, cert, kullaniciServisi, kimlikSuresiMs = KIMLIK_BE
         return;
       }
 
-      // Grup üyeliği sokete bağlıdır. Set, her soketi bir kez tutar.
-      if (mesaj.startsWith("/grup-olustur ")) {
-        const grupAdi = mesaj.slice("/grup-olustur ".length).trim();
-        if (gruplar.has(grupAdi)) {
-          cevapYaz("Bu grup zaten var.");
-        } else {
-          gruplar.set(grupAdi, new Set([socket]));
-          cevapYaz(`${grupAdi} grubu oluşturuldu.`);
-        }
+      const cerceve = cerceveOku(satir);
+      if (!cerceve) {
+        cevapYaz("Sohbet için şifreli E2E çerçevesi gerekli.");
         return;
       }
-
-      if (mesaj.startsWith("/grup-katil ")) {
-        const grupAdi = mesaj.slice("/grup-katil ".length).trim();
-        const uyeler = gruplar.get(grupAdi);
-        if (!uyeler) {
-          cevapYaz("Böyle bir grup bulunamadı.");
-        } else if (uyeler.has(socket)) {
-          cevapYaz("Zaten bu grubun üyesisin.");
-        } else {
-          uyeler.add(socket);
-          cevapYaz(`${grupAdi} grubuna katıldın.`);
-        }
-        return;
+      if (kuyrukBoyutu >= 8) {
+        return baglantiyiReddet(KIMLIK_KAPANISI + "Şifreli istek kuyruğu dolu.");
       }
-
-      // Grubun varlığı ve gönderenin üyeliği doğrulanınca mesaj diğer üyelere gider.
-      if (mesaj.startsWith("/grup-mesaj ")) {
-        const [grupAdi, ...kelimeler] = mesaj.slice("/grup-mesaj ".length).split(" ");
-        const icerik = kelimeler.join(" ");
-        const uyeler = gruplar.get(grupAdi);
-
-        if (!uyeler) {
-          cevapYaz("Böyle bir grup bulunamadı.");
-        } else if (!uyeler.has(socket)) {
-          cevapYaz("Bu grubun üyesi değilsin.");
-        } else if (!icerik.trim()) {
-          cevapYaz("Mesaj boş olamaz.");
-        } else {
-          for (const uye of uyeler) {
-            if (uye !== socket) {
-              uye.write(`[${grupAdi}] ${kullaniciAdi}: ${icerik}\n`);
-            }
-          }
-        }
-        return;
-      }
-
-      // @ad komutunda hedefin adı da JOIN'deki kuralla normalleştirilir.
-      // Kullanıcı kaydından bulunan tek sokete yazılır.
-      if (mesaj.startsWith("@")) {
-        const [hedefAdi, ...kelimeler] = mesaj.slice(1).split(" ");
-        const icerik = kelimeler.join(" ");
-        const hedef = kullanicilar.get(kullaniciAdiniDogrula(hedefAdi));
-
-        if (hedef && icerik) {
-          hedef.write(`[Özel] ${kullaniciAdi}: ${icerik}\n`);
-        } else {
-          cevapYaz("Kullanıcı bulunamadı veya mesaj boş.");
-        }
-        return;
-      }
-
-      // Broadcast, giriş yapmış diğer kullanıcıların her birine ayrı bir TCP yazımı yapar.
-      for (const istemci of kullanicilar.values()) {
-        if (istemci !== socket) {
-          istemci.write(`${kullaniciAdi}: ${mesaj}\n`);
-        }
-      }
+      kuyrukBoyutu++;
+      sohbetKuyrugu = sohbetKuyrugu.then(async () => {
+        if (!kapaniyor) await sifreliKomutuIsle(kullaniciAdi, socket, cerceve);
+      }).catch(() => {
+        if (!kapaniyor) baglantiyiReddet(KIMLIK_KAPANISI + "Şifreli bağlantıda hata oluştu.");
+      }).finally(() => { kuyrukBoyutu--; });
     }
 
     const satirlariIsle = satirOkuyucu(ISTEMCI_SATIR_SINIRI, mesajiIsle, () => {
-      baglantiyiReddet(KIMLIK_KAPANISI + "Mesaj 8192 bayt sınırını aştı. Bağlantı kapatılıyor.");
-    });
+      baglantiyiReddet(KIMLIK_KAPANISI + "Mesaj bayt sınırını aştı. Bağlantı kapatılıyor.");
+    }, { onek: E2E_ONEK, sinir: E2E_SATIR_SINIRI, etkin: () => kullaniciAdi !== null });
     // Bölünmüş UTF-8 karakterlerini birleştirir ve bozuk bayt dizilerini reddeder.
     const cozucu = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
     socket.on("data", (veri) => {
@@ -285,7 +230,12 @@ async function sunucuyuBaslat() {
     await havuz.query("SELECT id, username, password_hash, created_at FROM public.users LIMIT 0").catch(() => {
       throw new Error("PostgreSQL kullanıcı tablosuna erişilemedi. PG ayarlarını ve db:init kurulumunu kontrol et.");
     });
-    const sunucu = sunucuOlustur({ key, cert, kullaniciServisi: kullaniciServisiOlustur(havuz) });
+    await havuz.query(
+      "SELECT sha256, envelope_header FROM public.offline_messages LIMIT 0; SELECT 1 FROM public.user_public_keys LIMIT 0; SELECT 1 FROM public.chat_group_members LIMIT 0",
+    ).catch(() => { throw new Error("E2E şeması eksik. npm run db:init çalıştır."); });
+    const sunucu = sunucuOlustur({
+      key, cert, kullaniciServisi: kullaniciServisiOlustur(havuz), mesajDeposu: mesajDeposuOlustur(havuz),
+    });
     const soketler = new Set();
     sunucu.on("connection", (socket) => {
       soketler.add(socket);

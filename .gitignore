@@ -24,3 +24,7 @@ coverage/
 *.pem
 *.pfx
 *.p12
+
+# Parola korumalı istemci kasası
+*.kasa
+*.kasa.*.tmp
