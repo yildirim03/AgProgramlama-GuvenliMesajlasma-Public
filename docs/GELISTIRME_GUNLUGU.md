@@ -25,7 +25,7 @@ Her önemli görev için yeni bir kayıt eklenir. Kayıtlar, yapılan değişikl
 - JOIN zaman aşımı ve sunucu portu çakışması için otomatik testler eklenebilir.
 - Şifreleme, veritabanı ve grafik arayüz henüz geliştirilmedi.
 
-### ChatGPT'ye Aktarılacak Geliştirme Özeti
+### Proje Takip Özeti
 
 TCP altyapısı `feature/tcp-iyilestirmeler` dalından PR #1 ile `main` dalına alındı. İstemci JOIN onayından sonra mesaj gönderiyor. Sunucu satırları ayırıyor, mesajları yönlendiriyor ve kapanan bağlantıları temizliyor. macOS’ta 13 otomatik test geçti. Windows üzerinde doğrudan doğrulama ve iki otomatik hata senaryosu açık.
 
@@ -56,7 +56,7 @@ TCP altyapısı `feature/tcp-iyilestirmeler` dalından PR #1 ile `main` dalına 
 - Bu dokümantasyon görevi tamamlandı. İlk kayıttaki Windows doğrulaması ve otomatik test eksikleri açık.
 - Bir sonraki önemli görevden sonra tarih, dal, değişiklikler, test ve açık iş bilgileriyle yeni kayıt ekle.
 
-### ChatGPT'ye Aktarılacak Geliştirme Özeti
+### Proje Takip Özeti
 
 `docs/gelistirme-gunlugu` dalında görev kapanışı kuralları ve geliştirme günlüğü eklendi. Günlük, PR #1 ile birleştirilen TCP altyapısını ve bilinen doğrulama eksiklerini belgeliyor. Mevcut 13 test tekrar geçti.
 
