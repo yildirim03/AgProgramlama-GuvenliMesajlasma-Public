@@ -1,6 +1,9 @@
 const ISTEMCI_SATIR_SINIRI = 8 * 1024;
 const SUNUCU_SATIR_SINIRI = 16 * 1024;
 const PAROLA_EN_COK_BAYT = 1024;
+const PAROLA_EN_AZ_KARAKTER = 10;
+const PAROLA_DEGISTIR_KOMUTU = "parola-degistir";
+const YENI_PAROLA_HATASI = `Parola en az ${PAROLA_EN_AZ_KARAKTER} karakter ve en fazla ${PAROLA_EN_COK_BAYT} UTF-8 baytı olmalı.`;
 const TLS_BEKLEME_MS = 10_000;
 const KIMLIK_BEKLEME_MS = 90_000;
 const SOKET_YAZMA_SINIRI = 512 * 1024;
@@ -44,6 +47,16 @@ function kimlikBilgileriniOku(veri) {
   if (!Array.isArray(alanlar) || alanlar.length !== 2) return null;
   const [ad, parola] = alanlar;
   return typeof ad === "string" && typeof parola === "string" ? [ad, parola] : null;
+}
+
+function parolaGirdisiGecerliMi(parola) {
+  return typeof parola === "string" && parola.length > 0 && parola.length <= PAROLA_EN_COK_BAYT
+    && parola.isWellFormed() && Buffer.byteLength(parola, "utf8") <= PAROLA_EN_COK_BAYT;
+}
+
+// Kayıt ve parola değişimi Unicode kod noktalarını sayar. Giriş eski biçimleri de doğrulayabilir.
+function yeniParolaGecerliMi(parola) {
+  return parolaGirdisiGecerliMi(parola) && [...parola].length >= PAROLA_EN_AZ_KARAKTER;
 }
 
 // Yavaş bir alıcı için bekleyen yazılara yeni satırın UTF-8 boyutunu da dahil eder.
@@ -111,6 +124,9 @@ module.exports = {
   ISTEMCI_SATIR_SINIRI,
   SUNUCU_SATIR_SINIRI,
   PAROLA_EN_COK_BAYT,
+  PAROLA_EN_AZ_KARAKTER,
+  PAROLA_DEGISTIR_KOMUTU,
+  YENI_PAROLA_HATASI,
   TLS_BEKLEME_MS,
   KIMLIK_BEKLEME_MS,
   KAYIT_ONAYI,
@@ -123,6 +139,8 @@ module.exports = {
   kullaniciAdiniDogrula,
   kimlikKomutunuAyir,
   kimlikBilgileriniOku,
+  parolaGirdisiGecerliMi,
+  yeniParolaGecerliMi,
   soketeSatirYaz,
   satirOkuyucu,
 };

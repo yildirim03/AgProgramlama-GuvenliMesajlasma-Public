@@ -69,7 +69,7 @@ npm run client -- Ali
 
 ### Uçtan uca şifreleme ve ilk temas
 
-1. Girişten sonra gizli **anahtar parolası** isteminde hesap parolasından farklı, en az 15 karakterli yerel bir parola gir. İlk açılışta istemci Ed25519 imza ve X25519 şifreleme kimlikleri üretir. Kasa varsayılan olarak ev dizinindeki `.bsm451-mesajlasma` klasöründe bulunur. `CHAT_KEY_DIR` ile ayrı sunucular için farklı yerel profil dizinleri seçebilirsin. Kasa scrypt ve AES-256-GCM ile korunur.
+1. Girişten sonra gizli **anahtar parolası** isteminde hesap parolasından farklı, en az 10 karakterli yerel bir parola gir. İlk açılışta istemci Ed25519 imza ve X25519 şifreleme kimlikleri üretir. Kasa varsayılan olarak ev dizinindeki `.bsm451-mesajlasma` klasöründe bulunur. `CHAT_KEY_DIR` ile ayrı sunucular için farklı yerel profil dizinleri seçebilirsin. Kasa scrypt ve AES-256-GCM ile korunur. Mevcut kasa aynı parolayla açılabilir.
 2. `/anahtar` kendi parmak izini gösterir. Karşı tarafın kendi ekranından okuduğu izi telefon veya yüz yüze görüşme gibi ayrı bir kanaldan doğrula. `/anahtar Deniz` dizindeki adayı gösterir. Doğrulanan izi `/guven Deniz <64-haneli-iz>` ile kaydet. İki taraf da birbirini doğrular. Bilinmeyen veya değişen anahtar mesaj göndermeyi ve teslim onayını durdurur. Sunucu kaydedilmiş açık anahtarın oturum içinden değiştirilmesini reddeder.
 3. Şifrelenen sohbet metni en fazla 8192 UTF-8 baytıdır. Her gönderim en çok 32 alıcıya gider. Broadcast, anahtarını yayımlamış çevrimiçi hesaplara gider. Özel mesaj çevrimdışı hesaba da gidebilir, ancak alıcının açık anahtarını en az bir kez yayımlamış olması gerekir.
 
@@ -117,6 +117,8 @@ Kimlik isteklerini sırayla gönder. Yanlış parola ve bulunamayan kullanıcı 
 
 Oturum sonrası `E2E|[istekNo, işlem, ...alanlar]` kullanılır. `sonuc` ve `hata` yanıtları istek numarasını taşır. Sunucunun `bekleyen` bildirimi alımı tetikler. `gruplar`, oturum sahibinin üyelik listesini sayfalar. İlk çağrı `null`, sonraki çağrılar önceki sayfanın son grup adını alır. `grup-uyeler` bir grup adı alır ve yalnız üyeye kullanıcı adlarını ve varsa açık anahtar demetlerini döndürür. `gonder` tür, hedef, grup sürümü ve zarfları alır. `teslim` zarf kimliği ve SHA-256 hash ile yalnız oturum sahibine ait satırı onaylar.
 
+`parola-degistir` yalnız giriş yapılmış TLS oturumunda mevcut ve yeni hesap parolasını alır. Sunucu hesabı oturumdan belirler. İlk denemeyle başlayan beş dakikalık sürede hesap başına beş denemeye izin verilir. Başarı, `["sonuc", istekNo, true]` çerçevesini ve ardından oturumun kapanmasını getirir. Tek sohbet sunucusunda hesap başına bir açık oturum bulunur.
+
 ## Yerel web arayüzü
 
 TLS sohbet sunucusunu `npm start` ile başlat. Aynı projede ayrı bir terminalde `npm run ui` çalıştır ve tarayıcının adres çubuğuna `http://127.0.0.1:8787` yaz. Gerekirse `.env` içinde `WEB_PORT` değerini değiştir. Köprü `CHAT_HOST`, `CHAT_PORT`, `TLS_CA_FILE` ve `CHAT_KEY_DIR` için terminal istemcisinin ayarlarını kullanır.
@@ -127,7 +129,10 @@ Sol menüde **Herkese mesaj**, açık anahtarını yayımlamış çevrimiçi hes
 
 Sohbet geçmişi mevcut şifreli kasadan okunur. Web'den gönderilen yeni mesajlar da kasaya kaydedilir. Bekleyen grup ve birebir mesajları yeniden girişte kasa açılınca alınır. Gruptan ayrılınca grup web listesinden kalkar ve kasa kayıtları korunur. Eski kasa satırlarında `[Özel]` etiketi birebir olarak yorumlanır. Yeni kayıtlar aynı adlı grubu imzalı zarfın türüyle ayırır.
 
-Web menüsündeki **Kasa parolası** seçeneği mevcut parolayı doğrular ve aynı kasayı yeni parolayla şifreler. Özel anahtarlar, doğrulanmış parmak izleri ve geçmiş korunur. Sonraki web veya terminal girişinde yeni kasa parolasını kullan.
+Web menüsündeki **Ayarlar** bölümünde **Hesap parolası** ve **Kasa parolası** ayrı sekmelerdedir. Her iki parola en az 10 Unicode karakter olmalı ve birbirinden farklı kalmalıdır. Yeni parolayı iki kez gir.
+
+- Hesap parolası değişirken sunucu mevcut parolayı yeniden doğrular ve yeni salt ile scrypt hash'i üretir. Başarıdan sonra yeni hesap parolasıyla giriş yap.
+- Kasa parolası değişirken mevcut parola yerelde doğrulanır ve aynı kasa yeni parolayla şifrelenir. Özel anahtarlar, doğrulanmış parmak izleri ve geçmiş korunur. Sonraki web veya terminal girişinde yeni kasa parolasını kullan.
 
 Tarayıcı, mesaj metnini ve kasa parolasını yalnızca bu cihazdaki `127.0.0.1` köprüsüne iletir. Köprü, sohbet sunucusunun sertifikasını TLS el sıkışmasında doğrular. Özel anahtarlar ve kasa parolası köprüden merkezi sunucuya gitmez. Oturum bilgisi köprü belleğindedir. Tarayıcıda oturum çerezi kullanılır ve hassas veriler tarayıcı depolamasına yazılmaz. Oturum 20 dakika kullanıcı etkinliği olmadan kapanır. Otomatik durum sorguları süreyi uzatmaz. Son iki dakikada **Oturumu açık tut** düğmesi görünür. Köprüyü ağ üzerinden yayımlama.
 

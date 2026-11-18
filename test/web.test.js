@@ -235,7 +235,7 @@ test("Aynı yerel kasayı iki web oturumu eşzamanlı açamaz", { timeout: 12_00
 test("Web kasa parolasını yalnız doğrulanmış oturumda değiştirir", { timeout: 12_000 }, async (t) => {
   const { port } = await webHazirla(t);
   const ali = tarayici(port);
-  const yeni = "Sentetik yeni web kasa parolası";
+  const yeni = "kasa-12345";
   const istek = { eski: testKasaParolasi, yeni, tekrar: yeni };
   await gecerli(ali, "/api/oturum");
   assert.equal((await ali.git("/api/kasa-parolasi", istek)).durum, 401);
@@ -250,6 +250,38 @@ test("Web kasa parolasını yalnız doğrulanmış oturumda değiştirir", { tim
   await gecerli(ali, "/api/giris", { ad: "Ali", parola: testParolasi });
   assert.match((await ali.git("/api/kasa", { parola: testKasaParolasi })).veri.hata, /parolası yanlış/);
   assert.equal((await gecerli(ali, "/api/kasa", { parola: yeni })).iz, iz);
+});
+
+test("Web ayarları yalnız oturum sahibinin hesap parolasını değiştirir ve yeniden giriş ister", { timeout: 15_000 }, async (t) => {
+  const { port } = await webHazirla(t);
+  const ali = tarayici(port);
+  const deniz = tarayici(port);
+  const yeni = "🔑".repeat(10);
+  const istek = { eski: testParolasi, yeni, tekrar: yeni };
+  await gecerli(ali, "/api/oturum");
+  assert.equal((await ali.git("/api/hesap-parolasi", istek)).durum, 401);
+  const { iz } = await webGirisYap(ali, "Ali");
+  await webGirisYap(deniz, "Deniz");
+  assert.equal((await ali.git("/api/hesap-parolasi", istek, { "x-csrf-token": null })).durum, 403);
+  assert.match((await ali.git("/api/hesap-parolasi", { ...istek, tekrar: "eşleşmeyen" })).veri.hata, /eşleşmiyor/);
+  assert.match((await ali.git("/api/hesap-parolasi", { ...istek, yeni: "🔑".repeat(9), tekrar: "🔑".repeat(9) })).veri.hata, /en az 10 karakter/);
+  assert.match((await ali.git("/api/hesap-parolasi", { ...istek, ad: "Deniz" })).veri.hata, /Geçersiz/);
+  assert.match((await ali.git("/api/hesap-parolasi", { ...istek, eski: "yanlış sentetik parola" })).veri.hata, /Mevcut hesap parolası yanlış/);
+  const kasaIleAyni = { ...istek, yeni: testKasaParolasi, tekrar: testKasaParolasi };
+  assert.match((await ali.git("/api/hesap-parolasi", kasaIleAyni)).veri.hata, /kasa parolasından farklı/);
+
+  const eskiCerez = ali.cerez;
+  const eskiCsrf = ali.csrf;
+  assert.deepEqual(await gecerli(ali, "/api/hesap-parolasi", istek), { parolaDegisti: true });
+  assert.equal((await ali.git("/api/durum", undefined, { cookie: eskiCerez, "x-csrf-token": eskiCsrf })).durum, 401);
+  assert.equal((await gecerli(deniz, "/api/durum")).durum, "sohbet");
+  await gecerli(deniz, "/api/cikis", {});
+  await webGirisYap(deniz, "Deniz");
+
+  await gecerli(ali, "/api/oturum");
+  assert.match((await ali.git("/api/giris", { ad: "Ali", parola: testParolasi })).veri.hata, /hatalı/);
+  await gecerli(ali, "/api/giris", { ad: "Ali", parola: yeni });
+  assert.equal((await gecerli(ali, "/api/kasa", { parola: testKasaParolasi })).iz, iz);
 });
 
 test("Web grup üyeliklerini sayfalar, üye listesini korur ve yetkisiz erişimi reddeder", { timeout: 15_000 }, async (t) => {

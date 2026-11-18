@@ -4,6 +4,7 @@ const { homedir } = require("node:os");
 const { join } = require("node:path");
 const { promisify } = require("node:util");
 const { kimlikOlustur, sha256 } = require("../e2e/kriptografi");
+const { yeniParolaGecerliMi, PAROLA_EN_AZ_KARAKTER, PAROLA_EN_COK_BAYT } = require("../protocol");
 
 const scryptAsync = promisify(scrypt);
 const KASA_LIMITI = 32 * 1024 * 1024;
@@ -23,8 +24,9 @@ function kasaAlaniOku(deger, boyut) {
 }
 
 function parolayiDogrula(parola) {
-  if (typeof parola !== "string" || !parola.isWellFormed() || [...parola].length < 15
-    || Buffer.byteLength(parola) > 1024) throw new Error("Anahtar parolası 15 karakter ile 1024 UTF-8 baytı arasında olmalı.");
+  if (!yeniParolaGecerliMi(parola)) {
+    throw new Error(`Anahtar parolası en az ${PAROLA_EN_AZ_KARAKTER} karakter ve en fazla ${PAROLA_EN_COK_BAYT} UTF-8 baytı olmalı.`);
+  }
 }
 
 // mkdir aynı yerel dosya sistemindeki süreçler arasında atomiktir. Kilit süreye göre düşürülmez.
@@ -161,10 +163,24 @@ async function kilitliKasayiAc(ad, parola, dizin, dosya, kilidiBirak) {
     return sonuc;
   }
 
+  async function parolaEslesiyor(parola) {
+    const aday = await scryptAsync(parola, salt, 32, ayarlar);
+    try {
+      return timingSafeEqual(aday, key);
+    } finally {
+      aday.fill(0);
+    }
+  }
+
   return {
     kimlik,
     oku: () => durum,
     esitle: () => sirala(diziniEsitle),
+    // Kasa parolası ağ üzerinden paylaşılmadan aynı parola kullanımı denetlenir.
+    parolayaEsitMi(parola) {
+      parolayiDogrula(parola);
+      return sirala(() => parolaEslesiyor(parola));
+    },
     guncelle(islem) {
       return sirala(async () => {
         const yeni = structuredClone(durum);
@@ -179,10 +195,7 @@ async function kilitliKasayiAc(ad, parola, dizin, dosya, kilidiBirak) {
       return sirala(async () => {
         parolayiDogrula(eskiParola);
         parolayiDogrula(yeniParola);
-        const aday = await scryptAsync(eskiParola, salt, 32, ayarlar);
-        const dogru = timingSafeEqual(aday, key);
-        aday.fill(0);
-        if (!dogru) throw new Error("Mevcut kasa parolası yanlış.");
+        if (!await parolaEslesiyor(eskiParola)) throw new Error("Mevcut kasa parolası yanlış.");
         if (eskiParola === yeniParola) throw new Error("Yeni kasa parolası eskisinden farklı olmalı.");
         const yeniSalt = randomBytes(SALT_BAYT);
         const yeniKey = await scryptAsync(yeniParola, yeniSalt, 32, ayarlar);

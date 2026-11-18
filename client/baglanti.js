@@ -2,7 +2,7 @@ const { createHmac, randomBytes } = require("node:crypto");
 const { isIP } = require("node:net");
 const tls = require("node:tls");
 const { tlsDosyasiOku } = require("../tls/ayar");
-const { ISTEMCI_SATIR_SINIRI, PAROLA_EN_COK_BAYT } = require("../protocol");
+const { ISTEMCI_SATIR_SINIRI, PAROLA_EN_COK_BAYT, parolaGirdisiGecerliMi } = require("../protocol");
 
 // DNS için SNI kullanılır. DNS ve IP adresleri sertifikanın ilgili alanından doğrulanır.
 function tlsBaglantisiKur({ host, port, ca }, baglandi) {
@@ -18,8 +18,7 @@ function tlsBaglantisiKur({ host, port, ca }, baglandi) {
 
 // JSON, paroladaki ayraçları korur. Ağ satırının boyutu ayrıca ölçülür.
 function kimlikSatiriYaz(komut, ad, parola) {
-  if (typeof parola !== "string" || !parola || !parola.isWellFormed()
-    || Buffer.byteLength(parola) > PAROLA_EN_COK_BAYT) {
+  if (!parolaGirdisiGecerliMi(parola)) {
     throw new Error(`Parola 1 ile ${PAROLA_EN_COK_BAYT} UTF-8 baytı arasında olmalı.`);
   }
   const satir = `${komut}|${JSON.stringify([ad, parola])}`;

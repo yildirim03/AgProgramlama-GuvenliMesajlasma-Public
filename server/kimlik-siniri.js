@@ -1,29 +1,27 @@
-const ADRES_DENEME_SINIRI = 20;
-const ADRES_SURESI_MS = 60_000;
-const ADRES_KAPASITESI = 4096;
+const KAYIT_KAPASITESI = 4096;
 
-// Yeniden bağlantı açmak adresin deneme sayısını sıfırlamaz.
-function adresSiniriOlustur() {
-  const adresler = new Map();
+// Adres veya hesap anahtarı bağlantı boyunca değişmez. Süre dolunca sayaç temizlenir.
+function denemeSiniriOlustur({ sinir = 20, sureMs = 60_000 } = {}) {
+  const denemeler = new Map();
 
-  return (adres) => {
+  return (anahtar) => {
     const simdi = performance.now();
     // Kayıtlar sona erme sırasına göre eklenir; süresi dolanları baştan kaldır.
-    for (const [ip, kayit] of adresler) {
+    for (const [anahtar, kayit] of denemeler) {
       if (kayit.bitis > simdi) break;
-      adresler.delete(ip);
+      denemeler.delete(anahtar);
     }
 
-    let kayit = adresler.get(adres);
+    let kayit = denemeler.get(anahtar);
     if (!kayit) {
-      if (adresler.size >= ADRES_KAPASITESI) return false;
-      kayit = { bitis: simdi + ADRES_SURESI_MS, deneme: 0 };
-      adresler.set(adres, kayit);
+      if (denemeler.size >= KAYIT_KAPASITESI) return false;
+      kayit = { bitis: simdi + sureMs, deneme: 0 };
+      denemeler.set(anahtar, kayit);
     }
-    if (kayit.deneme >= ADRES_DENEME_SINIRI) return false;
+    if (kayit.deneme >= sinir) return false;
     kayit.deneme++;
     return true;
   };
 }
 
-module.exports = { adresSiniriOlustur };
+module.exports = { denemeSiniriOlustur };
