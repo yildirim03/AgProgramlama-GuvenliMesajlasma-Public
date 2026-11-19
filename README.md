@@ -158,7 +158,7 @@ npm run db:init
 | :--- | :--- | :--- |
 | 1 | `npm start` | TCP/TLS mesaj sunucusunu çalıştırır |
 | 2 | `npm run ui` | Yerel web arayüzünü başlatır |
-| İsteğe bağlı | `npm run client -- Ali` | Ali terminal istemcisini başlatır |
+| İsteğe bağlı | `npm run client -- Batuhan` | Ali terminal istemcisini başlatır |
 
 **Web arayüzü:** <http://127.0.0.1:8787>
 
