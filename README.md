@@ -1,6 +1,200 @@
-# AgProgramlama-GuvenliMesajlasma
+<div align="center">
 
-## Hazırlık
+# 🔐 Güvenli Mesajlaşma
+
+**BSM451 Ağ Programlama · TCP/TLS tabanlı, uçtan uca şifreli mesajlaşma uygulaması**
+
+Birebir sohbet • Grup mesajlaşması • Herkese yayın • Çevrimdışı teslim
+
+<p>
+  <img alt="Node.js 22.9+" src="https://img.shields.io/badge/Node.js-22.9%2B-339933?logo=nodedotjs&logoColor=white">
+  <img alt="PostgreSQL" src="https://img.shields.io/badge/PostgreSQL-4169E1?logo=postgresql&logoColor=white">
+  <img alt="TCP ve TLS" src="https://img.shields.io/badge/TCP%20%2B%20TLS-g%C3%BCvenli%20ba%C4%9Flant%C4%B1-155e75">
+  <img alt="Uçtan uca şifreleme" src="https://img.shields.io/badge/E2E-AES--256--GCM-166534">
+</p>
+
+[Özellikler](#ozellikler) · [Mimari](#mimari) · [UML diyagramı](#uml) · [Hızlı başlangıç](#hizli-baslangic) · [Teknik rehber](#teknik-rehber)
+
+</div>
+
+> [!NOTE]
+> Bu depo bir **üniversite ders projesidir**. Yerel ağda ve eğitim/test ortamında kullanılmak üzere geliştirilmiştir; üretim ortamı için güvenlik değerlendirmesi yapılmış bir mesajlaşma hizmeti olarak sunulmaz.
+
+<a id="ozellikler"></a>
+## ✨ Neler yapabiliyor?
+
+| Özellik | Açıklama |
+| :--- | :--- |
+| 🔒 **Güvenli bağlantı** | Node.js TCP soketleri üzerinde TLS 1.2+ ve sertifika doğrulaması |
+| 💬 **Birebir mesaj** | Tek kullanıcıya uçtan uca şifreli özel mesaj |
+| 👥 **Grup sohbeti** | Kalıcı grup üyeliği ve grup üyelerine ayrı şifreli zarflar |
+| 📢 **Herkese mesaj** | O anda uygun ve çevrimiçi kullanıcılara yayın |
+| 📬 **Çevrimdışı teslim** | Alıcı çevrimdışıyken gönderilen özel mesajın veritabanında beklemesi ve tekrar girişte alınması |
+| 🛡️ **Anahtar güvenliği** | Ed25519 imza, X25519 anahtar anlaşması, parmak izi doğrulaması |
+| 🔑 **Yerel şifreli kasa** | scrypt ve AES-256-GCM; özel anahtarlar istemci cihazında kalır |
+| 🗃️ **Kalıcı kayıt** | PostgreSQL üzerinde şifreli mesaj zarfları, SHA-256 hash ve teslim durumu |
+| 🖥️ **İki arayüz** | Tarayıcı üzerinden yerel web arayüzü ve terminal istemcisi |
+| ⚙️ **Hesap yönetimi** | Hesap parolası ve anahtar kasası parolasını değiştirme |
+
+<a id="mimari"></a>
+## 🧩 Sistem mimarisi
+
+Tarayıcı, aynı cihazdaki **yerel web köprüsü** üzerinden çalışır. Köprü ve terminal istemcisi, mesajları alıcının açık anahtarına göre şifreleyerek merkezi TLS sunucusuna iletir. **Sunucu açık metni çözmez**; yönlendirme ve şifreli kayıt işlemlerini yürütür.
+
+```mermaid
+flowchart LR
+    subgraph BAT["Batuhan'ın cihazı"]
+        WEB["Tarayıcı / Web arayüzü"]
+        KOPRU["Yerel web köprüsü / Node.js"]
+        KASA1["Şifreli anahtar kasası"]
+        WEB <-->|"HTTP / localhost"| KOPRU
+        KOPRU <-->|"Yerel okuma ve yazma"| KASA1
+    end
+    subgraph SUNUCU["Mesaj sunucusu"]
+        TLS["TCP / TLS sohbet sunucusu"]
+        PG[("PostgreSQL<br/>Şifreli zarflar ve SHA-256")]
+        TLS <-->|"SQL"| PG
+    end
+    subgraph DENIZ["Deniz'in cihazı"]
+        CLI["Terminal istemcisi / Node.js"]
+        KASA2["Şifreli anahtar kasası"]
+        CLI <-->|"Yerel okuma ve yazma"| KASA2
+    end
+    KOPRU <-->|"TCP + TLS / E2E şifreli zarf"| TLS
+    CLI <-->|"TCP + TLS / E2E şifreli zarf"| TLS
+```
+
+### 🔐 Kriptografi özeti
+
+| Amaç | Kullanılan yaklaşım |
+| :--- | :--- |
+| Taşıma kanalı | **TLS** ile TCP bağlantısı ve sertifika doğrulama |
+| Gönderen doğrulaması | **Ed25519** dijital imza |
+| Alıcıya özel anahtar türetimi | Geçici **X25519** + **HKDF-SHA-256** |
+| Mesaj gizliliği ve bütünlüğü | **AES-256-GCM** |
+| Şifreli mesaj kaydı | İmzalı zarfın **SHA-256 hash'i** |
+| Yerel kasa | **scrypt** ile anahtar türetimi + **AES-256-GCM** |
+
+> **Önemli:** SHA-256 açık mesaj metnine değil, imzalı **şifreli zarf** verisine uygulanır. Tarayıcı ile yerel köprü arasındaki bağlantı yalnızca `127.0.0.1` üzerinde kullanılır.
+
+<a id="uml"></a>
+## 🔁 UML Sequence Diagram: Çevrimdışı mesaj teslimi
+
+**Senaryo:** Batuhan çevrimiçiyken Deniz'e özel mesaj gönderir. Deniz'in daha önce yayımlanmış açık anahtarı bulunduğundan mesaj onun için şifrelenebilir. Deniz giriş yaptığında şifreli mesajı alır, cihazında çözer ve teslimi onaylar.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor B as Batuhan
+    participant K as Yerel Web Köprüsü
+    participant S as TCP/TLS Sunucusu
+    participant DB as PostgreSQL
+    participant D as Deniz İstemcisi
+
+    Note over B,D: Deniz çevrimdışı, açık anahtarı önceden kayıtlı
+
+    B->>K: Deniz'e özel mesaj yaz
+    K->>S: Deniz'in açık anahtarını iste
+    S->>DB: Açık anahtar sorgusu
+    DB-->>S: Açık anahtar
+    S-->>K: Hedef anahtar bilgisi
+    Note over K: Parmak izini doğrula, mesajı şifrele ve imzala
+    K->>S: İmzalı, şifreli mesaj zarfı
+    S->>S: İmza ve zarf bilgilerini doğrula
+    S->>DB: Şifreli zarfı ve SHA-256 hash'ini kaydet
+    DB-->>S: Kayıt başarılı
+    S-->>K: Mesaj kabul edildi
+    K-->>B: Gönderim onayı
+
+    Note over D: Deniz yeniden çevrimiçi olur
+    D->>S: TLS bağlantısı ve LOGIN
+    S-->>D: LOGIN_OK
+    D->>D: Yerel anahtar kasasını aç
+    D->>S: Açık anahtarını yayımla
+    S-->>D: Anahtar kabul edildi
+    D->>S: Bekleyen mesajları iste
+    S->>DB: Teslim edilmemiş mesajları sorgula
+    DB-->>S: Şifreli zarf ve hash
+    S-->>D: Bekleyen mesaj
+    D->>D: Hash ve imzayı doğrula, şifreyi çöz
+    D->>D: Mesajı yerel kasaya kaydet
+    D->>S: Mesaj kimliği ve hash ile teslim onayı
+    S->>DB: Teslim zamanını kaydet
+    DB-->>S: Onay başarılı
+    S-->>D: Teslim onaylandı
+```
+
+**Akışın kritik noktaları:**
+
+1. Gönderen istemci, alıcının **önceden doğruladığı açık anahtarına** göre mesajı şifreler ve imzalar.
+2. Sunucu, mesajı alıcı çevrimiçi olmasa bile **PostgreSQL'e şifreli** kaydeder.
+3. Alıcı yeniden giriş yapıp yerel kasasını açtığında bekleyen mesajları ister.
+4. İstemci **hash/imza denetimi ve şifre çözme** sonrasında mesajı yerel kasaya yazar; ancak bundan sonra teslim onayı gönderir.
+5. Sunucu teslim zamanını kaydeder; tekrarlanan teslimlerde istemci zarf kimliğiyle yinelenen mesajı ayırt eder.
+
+Diyagramların düzenlenebilir Mermaid kaynakları: [Sistem mimarisi](diagrams/sistem-mimarisi.mmd) · [Çevrimdışı teslim](diagrams/cevrimdisi-mesaj-teslimi.mmd).
+
+<a id="hizli-baslangic"></a>
+## 🚀 Hızlı başlangıç
+
+**Gereksinimler:** Node.js **22.9+**, PostgreSQL ve OpenSSL. İlk çalıştırmada veritabanı rolünü ve TLS sertifikasını oluşturmak gerekir; aşağıdaki [ayrıntılı teknik rehber](#teknik-rehber) macOS ve Windows komutlarını içerir.
+
+```bash
+# Proje klasöründe:
+npm ci
+cp .env.example .env
+mkdir -p certs
+
+# Yerel TLS sertifikası (OpenSSL):
+openssl req -x509 -newkey rsa:2048 -sha256 -nodes -days 30 -config tls/localhost.cnf -keyout certs/server-key.pem -out certs/server-cert.pem
+
+# PostgreSQL kullanıcı/veritabanı kurulduktan ve .env ayarlandıktan sonra:
+npm run db:init
+```
+
+**Uygulamayı ayrı terminallerde başlat:**
+
+| Terminal | Komut | Ne yapar? |
+| :--- | :--- | :--- |
+| 1 | `npm start` | TCP/TLS mesaj sunucusunu çalıştırır |
+| 2 | `npm run ui` | Yerel web arayüzünü başlatır |
+| İsteğe bağlı | `npm run client -- Deniz` | Deniz terminal istemcisini başlatır |
+
+**Web arayüzü:** <http://127.0.0.1:8787>
+
+İlk kullanımda hesap oluştur / giriş yap, ardından hesap parolasından **farklı** bir kasa parolasıyla anahtar kasasını aç. Mesajlaşmadan önce karşılıklı parmak izlerini **ayrı bir kanaldan** doğrula. Her iki parola da en az **10 karakter** olmalıdır.
+
+### 📟 Terminal komutlarından örnekler
+
+```text
+/giris
+@Deniz Merhaba, bu özel mesajdır.
+/grup-olustur AgDersi
+/grup-katil AgDersi
+/grup-mesaj AgDersi Herkese selam!
+/bekleyen
+/gecmis
+```
+
+Giriş ve anahtar kasası parolaları gizli istemde girilir. Yukarıdaki komutları kullanmadan önce gerekli giriş ve anahtar güven adımlarını tamamla.
+
+<a id="testler"></a>
+## 🧪 Testler
+
+```bash
+npm test
+```
+
+PostgreSQL entegrasyon testleri için **ayrı ve adı `_test` ile biten** bir veritabanı yapılandır; ardından ayrıntılı rehberdeki `TEST_DATABASE_URL` ayarını kullanarak `npm run test:db` çalıştır. Canlı mesaj veritabanını test hedefi olarak kullanma.
+
+<a id="teknik-rehber"></a>
+## 📚 Ayrıntılı kurulum ve teknik rehber
+
+Aşağıdaki bölüm eski README'deki **kurulum, ortam değişkenleri, güvenlik sınırları, TLS protokolü ve veritabanı açıklamalarını** korur. İlk kez kuruyorsan özellikle PostgreSQL, sertifika ve parmak izi doğrulama adımlarını oku.
+
+---
+
+### Hazırlık
 
 Node.js 22.9 veya üzeriyle proje kökünde `npm ci` çalıştır. Sertifika üretimi için `openssl version` komutunun çalıştığını kontrol et.
 
@@ -11,7 +205,7 @@ Node.js 22.9 veya üzeriyle proje kökünde `npm ci` çalıştır. Sertifika ür
 
 Mevcut `.env` dosyasına eksik ayarları `.env.example` üzerinden ekle. Değerleri doğrudan ortam değişkenleriyle de verebilirsin. Git, `.env`, `certs/`, yaygın özel anahtar ve kasa uzantılarını yok sayar. `.env`, sunucu özel anahtarı ve kasa dizininin dosya erişimini ilgili işletim sistemi hesabıyla sınırla. Windows'ta bu izinleri dosyanın güvenlik ayarlarından denetle.
 
-## TLS ile yerel mesajlaşma
+### TLS ile yerel mesajlaşma
 
 Aşağıdaki komut macOS ve PowerShell'de çalışır. Şablon, SAN alanına `localhost` DNS adını ve `127.0.0.1` IP adresini ekler. Özel anahtar sunucuda kalır. [OpenSSL req belgeleri](https://docs.openssl.org/3.5/man1/openssl-req/)
 
@@ -28,7 +222,7 @@ openssl req -x509 -newkey rsa:2048 -sha256 -nodes -days 30 -config tls/localhost
 | `TLS_CERT_FILE` | `certs/server-cert.pem` | Sunucu sertifikası ve varsa ara sertifikalar |
 | `TLS_CA_FILE` | `certs/server-cert.pem` | İstemcinin güvendiği sertifika. Yerel örnekte kendi imzalı sunucu sertifikası kullanılır. |
 
-### macOS ve Windows arasında bağlantı
+#### macOS ve Windows arasında bağlantı
 
 İstemci TLS 1.2 veya üzeri kullanır. Sertifika zinciri ya da bağlanılan adres doğrulanamazsa bağlantıyı kapatır. Ortak örnek ayarlar yalnızca yerel erişim içindir.
 
@@ -36,7 +230,7 @@ openssl req -x509 -newkey rsa:2048 -sha256 -nodes -days 30 -config tls/localhost
 2. İstemcide bu adresi `CHAT_HOST`, aynı portu `CHAT_PORT` olarak ayarla. Yalnızca güvenilecek sertifikayı istemciye aktar ve `TLS_CA_FILE` ile göster. SHA-256 parmak izini sunucuyla karşılaştırmak için `openssl x509 -in certs/server-cert.pem -noout -fingerprint -sha256` kullan.
 3. Sunucu güvenlik duvarında seçilen TCP portuna özel ağdan erişim ver.
 
-## Yerel PostgreSQL kurulumu
+### Yerel PostgreSQL kurulumu
 
 1. PostgreSQL'i kur ve hizmeti başlat. [macOS paketleri](https://www.postgresql.org/download/macosx/), [Windows kurucusu](https://www.postgresql.org/download/windows/)
 2. Yönetici rolüyle bağlan. Windows'ta Başlat menüsünden **SQL Shell (psql)** aç. macOS'ta PostgreSQL'in `bin` dizininden `./psql -h 127.0.0.1 -p 5432 -U postgres -d postgres` çalıştır. Kurulumda farklı değerler belirlediysen onları kullan.
@@ -55,7 +249,7 @@ openssl req -x509 -newkey rsa:2048 -sha256 -nodes -days 30 -config tls/localhost
 
 Bu kurulum PostgreSQL'i aynı makinede kullanır. Uzak PostgreSQL için veritabanı kanalında ayrıca güvenilir CA ve sunucu adı doğrulaması gerekir. Sohbet TLS ayarları yalnızca istemci ile sohbet sunucusu arasındaki bağlantıya uygulanır.
 
-## Kayıt, giriş ve mesajlaşma
+### Kayıt, giriş ve mesajlaşma
 
 TLS, PostgreSQL ve şema geçişi hazırken aşağıdaki komutları ayrı terminallerde çalıştır. Sunucu başlangıçta `users` tablosuna erişimi denetler.
 
@@ -67,7 +261,7 @@ npm run client -- Ali
 - İlk kullanımda `/kayit`, ardından `/giris` yaz. Mevcut hesapla doğrudan `/giris` kullan. Parola, tek satırlık gizli istemde girilir. Parolayı komutun devamına veya kabuk argümanlarına ekleme.
 - Girişten ve anahtar kasasını açtıktan sonra düz satırla herkese, `@Deniz merhaba` ile tek kişiye mesaj gönder. Grup komutları `/grup-olustur ders`, `/grup-katil ders` ve `/grup-mesaj ders merhaba` biçiminde çalışır.
 
-### Uçtan uca şifreleme ve ilk temas
+#### Uçtan uca şifreleme ve ilk temas
 
 1. Girişten sonra gizli **anahtar parolası** isteminde hesap parolasından farklı, en az 10 karakterli yerel bir parola gir. İlk açılışta istemci Ed25519 imza ve X25519 şifreleme kimlikleri üretir. Kasa varsayılan olarak ev dizinindeki `.bsm451-mesajlasma` klasöründe bulunur. `CHAT_KEY_DIR` ile ayrı sunucular için farklı yerel profil dizinleri seçebilirsin. Kasa scrypt ve AES-256-GCM ile korunur. Mevcut kasa aynı parolayla açılabilir.
 2. `/anahtar` kendi parmak izini gösterir. Karşı tarafın kendi ekranından okuduğu izi telefon veya yüz yüze görüşme gibi ayrı bir kanaldan doğrula. `/anahtar Deniz` dizindeki adayı gösterir. Doğrulanan izi `/guven Deniz <64-haneli-iz>` ile kaydet. İki taraf da birbirini doğrular. Bilinmeyen veya değişen anahtar mesaj göndermeyi ve teslim onayını durdurur. Sunucu kaydedilmiş açık anahtarın oturum içinden değiştirilmesini reddeder.
@@ -77,27 +271,27 @@ Yeni grup adları boşluksuz ve en fazla 80 UTF-8 baytı olmalı. Harf veya raka
 
 Grup adını bilen herhangi bir oturum sahibi, davet veya yönetici onayı gerekmeksizin gruba katılabilir. Grup üyeliği hesaba bağlıdır ve yeniden bağlanınca korunur. `/grup-uyeler ders` dizindeki alıcıları ve güven durumlarını gösterir. `/grup-ayril ders` üyeliği kaldırır. Eski üye listesiyle hazırlanmış yeni gönderim reddedilir. Yeni üyeye geçmiş zarflar açılmaz. Ayrılan üyenin önceden kendisine şifrelenmiş mesajları erişilebilir kalır.
 
-### Anahtar kasası kilidi ve kurtarma
+#### Anahtar kasası kilidi ve kurtarma
 
 Güncel web ve terminal istemcileri aynı yerel kasayı açmadan önce yanında boş bir `.kasa.kilit` klasörü oluşturur. Kilit diğer istemcinin dosyayı okumasını ve üzerine yazmasını engeller. Normal çıkış kilidi kaldırır. Aynı yerel kasayı kullanan istemcileri birlikte güncelle.
 
 Zorla kapanma sonrası kilit kaldıysa önce o kasayı kullanan terminal ve web köprüsü süreçlerinin tamamını kapat. Ardından kasa dizininde yalnız ilgili boş `<kimlik>.kasa.kilit` klasörünü kaldır ve kasayı yeniden aç. `<kimlik>.kasa` dosyası anahtarları ve geçmişi içerir. macOS'ta boş klasör için `rmdir`, Windows'ta Dosya Gezgini kullanılabilir.
 
-### Çevrimdışı teslim ve tekrar
+#### Çevrimdışı teslim ve tekrar
 
 Sunucu çevrimiçi alıcılar için de şifreli zarfı önce `offline_messages` tablosuna yazar. SHA-256, açık metnin değil imzalı zarfın hash'idir. Alıcının yeniden bağlantıda kasasını açması bekleyen mesajları getirir. İstemci, zarfı doğruladıktan ve yerel kasaya kaydettikten sonra teslim onayı verir. Onay kaybolursa aynı zarf yeniden gelir ve ikinci kez ekrana basılmaz.
 
 - `/bekleyen` alımı yeniden dener. `/gecmis` yerel alım geçmişini açar. `/gecmis-temizle` görüntülenen içeriği temizler, tekrar teslim kontrollerini tutar.
 - `/giden` kabul onayı bekleyen yerel gönderileri gösterir. İstemci yeniden bağlandığında aynı zarf kimlikleriyle tekrar dener. Elle `/giden-dene` kullanabilirsin. Grup listesi değiştiyse mesajı yeni alıcı listesiyle yeniden hazırla. `/giden-sil <kimlik>` yalnız yerel bekleyen kopyayı kaldırır.
 
-### Koruma sınırları
+#### Koruma sınırları
 
 - Her alıcı için geçici X25519 anahtarı, HKDF-SHA-256 ve AES-256-GCM kullanılır. Ed25519 imzası göndereni, alıcıyı, grup bilgisini ve zarfı bağlar. Sunucu yalnız açık anahtarları, yönlendirme bilgilerini ve şifreli zarfları saklar. Özel anahtarlar ve kasa parolası istemcide kalır. İmzasız sunucu metni sohbetten ayrı bildirim olarak gösterilir.
 - Sunucu hesapları, grupları, alıcı listesini, zamanı ve boyutu görür. Teslimi geciktirebilir veya kendi yönettiği grup listesinde yanlış bir alıcı gösterebilir. Grup yönlendirmesi sunucuya bağlıdır. İstemci yalnız önceden doğrulanmış alıcılara şifreler. Parmak izini aynı sunucu üzerinden karşılaştırmak ilk temas saldırısını önlemez.
 - Alıcının uzun ömürlü X25519 anahtarı ele geçirilirse geçmiş zarflar açılabilir. Uç cihazın ele geçirilmesine karşı koruma ve ileri gizlilik yoktur. Otomatik anahtar rotasyonu ve çoklu cihaz eşitlemesi uygulanmadı. Kasa dosyasının ve parolasının kaybı geçmiş mesajlara erişimi engeller.
 - Özel ağda kullan. Hesap bazlı deneme sınırı ve mesaj saklama kotası yoktur. Grup adını bilen oturum sahibi gruba katılabilir. Teslim onayı şifreli zarfı veritabanından silmez.
 
-### TLS üzerindeki satır protokolü
+#### TLS üzerindeki satır protokolü
 
 Çerçeveler UTF-8 kodludur ve LF veya CRLF ile biter. Kimlik satırı sınırı 8192 bayt, oturum sonrası `E2E|` satırı sınırı 384 KiB'dir. Sınırlara satır sonu dahil değildir. Kimlik yükü, kullanıcı adı ve paroladan oluşan iki elemanlı JSON dizisidir. JSON kaçışları ayraç, çift tırnak, ters eğik çizgi ve satır sonlarını korur.
 
@@ -119,7 +313,7 @@ Oturum sonrası `E2E|[istekNo, işlem, ...alanlar]` kullanılır. `sonuc` ve `ha
 
 `parola-degistir` yalnız giriş yapılmış TLS oturumunda mevcut ve yeni hesap parolasını alır. Sunucu hesabı oturumdan belirler. İlk denemeyle başlayan beş dakikalık sürede hesap başına beş denemeye izin verilir. Başarı, `["sonuc", istekNo, true]` çerçevesini ve ardından oturumun kapanmasını getirir. Tek sohbet sunucusunda hesap başına bir açık oturum bulunur.
 
-## Yerel web arayüzü
+### Yerel web arayüzü
 
 TLS sohbet sunucusunu `npm start` ile başlat. Aynı projede ayrı bir terminalde `npm run ui` çalıştır ve tarayıcının adres çubuğuna `http://127.0.0.1:8787` yaz. Gerekirse `.env` içinde `WEB_PORT` değerini değiştir. Köprü `CHAT_HOST`, `CHAT_PORT`, `TLS_CA_FILE` ve `CHAT_KEY_DIR` için terminal istemcisinin ayarlarını kullanır.
 
@@ -136,18 +330,18 @@ Web menüsündeki **Ayarlar** bölümünde **Hesap parolası** ve **Kasa parolas
 
 Tarayıcı, mesaj metnini ve kasa parolasını yalnızca bu cihazdaki `127.0.0.1` köprüsüne iletir. Köprü, sohbet sunucusunun sertifikasını TLS el sıkışmasında doğrular. Özel anahtarlar ve kasa parolası köprüden merkezi sunucuya gitmez. Oturum bilgisi köprü belleğindedir. Tarayıcıda oturum çerezi kullanılır ve hassas veriler tarayıcı depolamasına yazılmaz. Oturum 20 dakika kullanıcı etkinliği olmadan kapanır. Otomatik durum sorguları süreyi uzatmaz. Son iki dakikada **Oturumu açık tut** düğmesi görünür. Köprüyü ağ üzerinden yayımlama.
 
-## Veritabanı kapsamı
+### Veritabanı kapsamı
 
 - `users` tablosu kullanıcı kimliğini, benzersiz kullanıcı adını, parola hash'ini ve oluşturulma zamanını tutar. Hesap parolası yerine salt ile türetilmiş scrypt özeti tutulur.
 - `offline_messages` zarf kimliği, gönderen, alıcı, zaman, sürüm, şifreli içerik, nonce, etiket, imza ve SHA-256 hash tutar. `user_public_keys` anahtar dizini, `chat_groups` ve `chat_group_members` üyelik verileridir.
 
-## Sunucu tarafı kullanıcı servisi
+### Sunucu tarafı kullanıcı servisi
 
 `server/kullanici-servisi.js` içindeki `kullaniciServisiOlustur(havuz)`, bir `pg` havuzu veya istemcisi alır. `kullaniciKaydet(ad, parola)` hesap oluşturur. `kullaniciDogrula(ad, parola)` aday parolayı denetler. Başarılı yanıtlar kimlik, kullanıcı adı ve kayıt tarihi içerir.
 
 Kayıt parolası en az 10 Unicode kod noktası ve en fazla 1024 UTF-8 baytı olmalıdır. Saklanan değer `scrypt-v1$<salt>$<hash>` biçimindedir.
 
-## Testler
+### Testler
 
 - `npm test` protokol, TLS, kimlik, E2E, çevrimdışı teslim ve yerel web köprüsü testlerini çalıştırır. PostgreSQL sunucusu gerekmez. Test sertifikaları ve anahtarları Node.js ile bellekte üretilir.
 - `npm run test:db` ayrı bir PostgreSQL test veritabanı gerektirir. Önce `PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD` ve `PGDATABASE` ayarlarının test ortamını gösterdiğini doğrula. Adı `_test` ile biten veritabanında `npm run db:init` çalıştır. Ardından `TEST_DATABASE_URL` ile aynı test veritabanını göster ve testleri başlat.
