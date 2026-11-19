@@ -4,12 +4,12 @@ sequenceDiagram
     participant K as Yerel Web Köprüsü
     participant S as TCP/TLS Sunucusu
     participant DB as PostgreSQL
-    participant D as Deniz İstemcisi
+    participant D as Ali İstemcisi
 
-    Note over B,D: Deniz çevrimdışı, açık anahtarı önceden kayıtlı
+    Note over B,D: Ali çevrimdışı, açık anahtarı önceden kayıtlı
 
-    B->>K: Deniz'e özel mesaj yaz
-    K->>S: Deniz'in açık anahtarını iste
+    B->>K: Ali'e özel mesaj yaz
+    K->>S: Ali'in açık anahtarını iste
     S->>DB: Açık anahtar sorgusu
     DB-->>S: Açık anahtar
     S-->>K: Hedef anahtar bilgisi
@@ -21,7 +21,7 @@ sequenceDiagram
     S-->>K: Mesaj kabul edildi
     K-->>B: Gönderim onayı
 
-    Note over D: Deniz yeniden çevrimiçi olur
+    Note over D: Ali yeniden çevrimiçi olur
     D->>S: TLS bağlantısı ve LOGIN
     S-->>D: LOGIN_OK
     D->>D: Yerel anahtar kasasını aç
