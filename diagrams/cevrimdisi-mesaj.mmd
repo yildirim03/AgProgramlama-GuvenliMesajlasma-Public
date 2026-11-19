@@ -5,13 +5,13 @@ sequenceDiagram
     participant K as Web Koprusu
     participant S as TLS Sunucusu
     participant DB as PostgreSQL
-    participant D as Deniz - Istemci
+    participant D as Ali - Istemci
 
-    Note over B,D: Deniz cevrimdisi, acik anahtari kayitli
+    Note over B,D: Ali cevrimdisi, acik anahtari kayitli
 
-    B->>K: Deniz'e mesaj gonder
+    B->>K: Ali'e mesaj gonder
     K->>S: Hedefin acik anahtarini iste
-    S->>DB: Deniz'in acik anahtarini sorgula
+    S->>DB: Ali'in acik anahtarini sorgula
     DB-->>S: Acik anahtar
     S-->>K: Hedef bilgileri
 
@@ -24,7 +24,7 @@ sequenceDiagram
     S-->>K: Mesaj kabul edildi
     K-->>B: Gonderim basarili
 
-    Note over D: Deniz yeniden giris yapar ve kasasini acar
+    Note over D: Ali yeniden giris yapar ve kasasini acar
 
     D->>S: TLS giris ve anahtar yayimlama
     S-->>D: Sifreli oturum hazir
