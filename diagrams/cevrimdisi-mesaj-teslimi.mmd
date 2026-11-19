@@ -1,0 +1,39 @@
+sequenceDiagram
+    autonumber
+    actor B as Batuhan
+    participant K as Yerel Web Köprüsü
+    participant S as TCP/TLS Sunucusu
+    participant DB as PostgreSQL
+    participant D as Deniz İstemcisi
+
+    Note over B,D: Deniz çevrimdışı, açık anahtarı önceden kayıtlı
+
+    B->>K: Deniz'e özel mesaj yaz
+    K->>S: Deniz'in açık anahtarını iste
+    S->>DB: Açık anahtar sorgusu
+    DB-->>S: Açık anahtar
+    S-->>K: Hedef anahtar bilgisi
+    Note over K: Parmak izini doğrula, mesajı şifrele ve imzala
+    K->>S: İmzalı, şifreli mesaj zarfı
+    S->>S: İmza ve zarf bilgilerini doğrula
+    S->>DB: Şifreli zarfı ve SHA-256 hash'ini kaydet
+    DB-->>S: Kayıt başarılı
+    S-->>K: Mesaj kabul edildi
+    K-->>B: Gönderim onayı
+
+    Note over D: Deniz yeniden çevrimiçi olur
+    D->>S: TLS bağlantısı ve LOGIN
+    S-->>D: LOGIN_OK
+    D->>D: Yerel anahtar kasasını aç
+    D->>S: Açık anahtarını yayımla
+    S-->>D: Anahtar kabul edildi
+    D->>S: Bekleyen mesajları iste
+    S->>DB: Teslim edilmemiş mesajları sorgula
+    DB-->>S: Şifreli zarf ve hash
+    S-->>D: Bekleyen mesaj
+    D->>D: Hash ve imzayı doğrula, şifreyi çöz
+    D->>D: Mesajı yerel kasaya kaydet
+    D->>S: Mesaj kimliği ve hash ile teslim onayı
+    S->>DB: Teslim zamanını kaydet
+    DB-->>S: Onay başarılı
+    S-->>D: Teslim onaylandı
