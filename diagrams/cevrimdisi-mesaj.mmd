@@ -1,0 +1,43 @@
+
+sequenceDiagram
+    autonumber
+    participant B as Batuhan - Web
+    participant K as Web Koprusu
+    participant S as TLS Sunucusu
+    participant DB as PostgreSQL
+    participant D as Deniz - Istemci
+
+    Note over B,D: Deniz cevrimdisi, acik anahtari kayitli
+
+    B->>K: Deniz'e mesaj gonder
+    K->>S: Hedefin acik anahtarini iste
+    S->>DB: Deniz'in acik anahtarini sorgula
+    DB-->>S: Acik anahtar
+    S-->>K: Hedef bilgileri
+
+    Note over K: Parmak izini dogrula, mesaji sifrele ve imzala
+
+    K->>S: Sifreli mesaj zarfi gonder
+    S->>S: Zarfin imzasini dogrula
+    S->>DB: Zarfi ve SHA-256 hash'ini kaydet
+    DB-->>S: Kayit basarili
+    S-->>K: Mesaj kabul edildi
+    K-->>B: Gonderim basarili
+
+    Note over D: Deniz yeniden giris yapar ve kasasini acar
+
+    D->>S: TLS giris ve anahtar yayimlama
+    S-->>D: Sifreli oturum hazir
+    D->>S: Bekleyen mesajlari iste
+    S->>DB: Teslim edilmemis mesajlari sorgula
+    DB-->>S: Sifreli mesaj ve hash
+    S-->>D: Bekleyen mesaj
+
+    D->>D: Hash ve imzayi dogrula, mesaji coz
+    D->>D: Mesaji yerel kasaya kaydet
+    D->>S: Teslim onayi gonder
+    S->>DB: Teslim zamanini kaydet
+    DB-->>S: Onay basarili
+    S-->>D: Teslim onaylandi
+  
+  
