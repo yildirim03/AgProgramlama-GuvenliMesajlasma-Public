@@ -50,6 +50,8 @@ test("PostgreSQL: şifreli kuyruk, grup üyeliği, tekrar gönderim ve teslim on
     const uyeler = await deniz.iste("grup-uyeler", grup);
     assert.deepEqual(uyeler.map(([ad]) => ad).sort(), [aliAdi, denizAdi]);
     assert.deepEqual(uyeler.find(([ad]) => ad === denizAdi)[1], denizDemeti);
+    assert.deepEqual(await depo.tumGruplariBul(aliAdi), [{ ad: grup, uyeSayisi: 2, uye: true }]);
+    assert.equal((await depo.tumAnahtarlariBul(aliAdi)).length, 1);
 
     const { surum } = await ali.iste("hedefler", "grup", grup);
     const alininKimligi = testKimligi(aliAdi);

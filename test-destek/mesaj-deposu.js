@@ -1,12 +1,13 @@
 const { randomUUID } = require("node:crypto");
 const { paketHashi } = require("../e2e/kriptografi");
-const { SAYFA_SINIRI, GRUP_SAYFA_SINIRI } = require("../e2e/tasima");
+const { ALICI_SINIRI, SAYFA_SINIRI, GRUP_SAYFA_SINIRI } = require("../e2e/tasima");
 
 // Ağ testlerinde PostgreSQL yerine aynı depolama sözleşmesini bellekte uygular.
 function bellekDeposuOlustur() {
   const anahtarlar = new Map();
   const gruplar = new Map();
   const satirlar = new Map();
+  const sirala = (a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b));
   return {
     satirlar,
     async anahtarYayimla(ad, demet, iz) {
@@ -16,6 +17,19 @@ function bellekDeposuOlustur() {
     },
     async anahtarlariBul(adlar) {
       return adlar.filter((ad) => anahtarlar.has(ad)).map((ad) => anahtarlar.get(ad).demet);
+    },
+    async tumAnahtarlariBul(haricAd, sinir = ALICI_SINIRI) {
+      return [...anahtarlar.keys()]
+        .filter((ad) => ad !== haricAd)
+        .sort(sirala)
+        .slice(0, sinir)
+        .map((ad) => anahtarlar.get(ad).demet);
+    },
+    async tumGruplariBul(ad) {
+      return [...gruplar.entries()]
+        .sort(([a], [b]) => sirala(a, b))
+        .slice(0, GRUP_SAYFA_SINIRI)
+        .map(([grup, kayit]) => ({ ad: grup, uyeSayisi: kayit.uyeler.size, uye: kayit.uyeler.has(ad) }));
     },
     async grupUyeleri(grup) {
       const kayit = gruplar.get(grup);

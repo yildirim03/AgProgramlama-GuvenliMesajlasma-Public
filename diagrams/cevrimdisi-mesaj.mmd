@@ -1,43 +1,34 @@
-
 sequenceDiagram
     autonumber
-    participant B as Batuhan - Web
-    participant K as Web Koprusu
+    participant A as Gönderen (Web / CLI)
     participant S as TLS Sunucusu
     participant DB as PostgreSQL
-    participant D as Ali - Istemci
+    participant B as Alıcı (Çevrimdışı → Çevrimiçi)
 
-    Note over B,D: Ali cevrimdisi, acik anahtari kayitli
+    Note over A,B: Alıcı çevrimdışı, Ed25519/X25519 açık anahtarı veritabanında kayıtlı
 
-    B->>K: Ali'e mesaj gonder
-    K->>S: Hedefin acik anahtarini iste
-    S->>DB: Ali'in acik anahtarini sorgula
-    DB-->>S: Acik anahtar
-    S-->>K: Hedef bilgileri
+    A->>S: E2E hedefleri iste (birebir / grup / yayın)
+    S->>DB: Açık anahtar demeti ve grup sürümünü sorgula
+    DB-->>S: Açık anahtar(lar) ve parmak izi
+    S-->>A: Hedef açık anahtar demeti
 
-    Note over K: Parmak izini dogrula, mesaji sifrele ve imzala
+    Note over A: Sabitlenmiş iz değiştiyse engelle; yeni ise TOFU.<br/>Geçici X25519 + HKDF-SHA-256 + AES-256-GCM ile şifrele,<br/>Ed25519 ile imzala
 
-    K->>S: Sifreli mesaj zarfi gonder
-    S->>S: Zarfin imzasini dogrula
-    S->>DB: Zarfi ve SHA-256 hash'ini kaydet
-    DB-->>S: Kayit basarili
-    S-->>K: Mesaj kabul edildi
-    K-->>B: Gonderim basarili
+    A->>S: Şifreli mesaj zarf(lar)ını gönder
+    S->>S: Ed25519 imzasını ve zarf yönlendirmesini doğrula
+    S->>DB: Zarfları ve SHA-256 özetini kaydet (delivered_at = NULL)
+    DB-->>S: Kayıt başarılı
+    S-->>A: Mesaj kabul edildi
 
-    Note over D: Ali yeniden giris yapar ve kasasini acar
+    Note over B: Alıcı sonradan bağlanır, TLS CA doğrulanır, giriş yapar ve yerel kasasını açar
 
-    D->>S: TLS giris ve anahtar yayimlama
-    S-->>D: Sifreli oturum hazir
-    D->>S: Bekleyen mesajlari iste
-    S->>DB: Teslim edilmemis mesajlari sorgula
-    DB-->>S: Sifreli mesaj ve hash
-    S-->>D: Bekleyen mesaj
+    B->>S: Bekleyen mesajları iste (teslim edilmemiş sayfa)
+    S->>DB: delivered_at IS NULL zarfları ve SHA-256 özetini oku
+    DB-->>S: Şifreli zarf + SHA-256 hash
+    S-->>B: Bekleyen zarf
 
-    D->>D: Hash ve imzayi dogrula, mesaji coz
-    D->>D: Mesaji yerel kasaya kaydet
-    D->>S: Teslim onayi gonder
-    S->>DB: Teslim zamanini kaydet
-    DB-->>S: Onay basarili
-    S-->>D: Teslim onaylandi
-  
-  
+    B->>B: SHA-256, Ed25519 imza ve X25519/GCM ile aç;<br/>yerel şifreli kasaya yaz (doğrulanmamışsa karantinada tut)
+    B->>S: Teslim onayı gönder (UUID + SHA-256)
+    S->>DB: delivered_at zamanını güncelle
+    DB-->>S: Onay kaydedildi
+    S-->>B: Teslim onaylandı

@@ -1,0 +1,14 @@
+# Yerel test ve LAN sertifikalarını imzalayan Root CA yapılandırması.
+[req]
+distinguished_name = subject
+prompt = no
+x509_extensions = ca_extensions
+
+[subject]
+CN = BSM451 Local Root CA
+
+[ca_extensions]
+basicConstraints = critical, CA:TRUE, pathlen:0
+keyUsage = critical, keyCertSign, cRLSign
+subjectKeyIdentifier = hash
+authorityKeyIdentifier = keyid:always,issuer

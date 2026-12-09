@@ -1,0 +1,30 @@
+sequenceDiagram
+    autonumber
+    participant K as İstemci (Web Köprüsü / CLI)
+    participant S as TLS Sunucusu
+    participant DB as PostgreSQL
+    participant V as Yerel Anahtar Kasası
+
+    Note over K,S: TCP Keep-Alive + TLS 1.2+/1.3 el sıkışması (Yerel Root CA doğrulaması)
+
+    K->>S: REGISTER|["kullaniciAdi","parola"]
+    S->>S: Girdi doğrulama + scrypt-v1 (salt + özet)
+    S->>DB: INSERT INTO users (username, password_hash)
+    DB-->>S: Kayıt oluşturuldu
+    S-->>K: REGISTER_OK
+
+    K->>S: LOGIN|["kullaniciAdi","parola"]
+    S->>DB: SELECT password_hash FROM users
+    DB-->>S: scrypt-v1 özeti
+    S->>S: timingSafeEqual ile parola doğrulama + hız sınırı sıfırlama
+    S-->>K: LOGIN_OK
+
+    K->>V: Hesap parolasından farklı yerel parola ile kasayı aç
+    V->>V: scrypt + AES-256-GCM kilidini aç / ilk Ed25519 + X25519 üret
+    V-->>K: Özel anahtarlar ve güven listesi hazır
+
+    K->>S: E2E|[1,"anahtar-yayimla", imzaliDemet]
+    S->>S: Ed25519 kimlik kanıtını doğrula
+    S->>DB: INSERT/CHECK user_public_keys (fingerprint değişimi engelli)
+    DB-->>S: Açık anahtar etkin
+    S-->>K: Parmak izi onayı

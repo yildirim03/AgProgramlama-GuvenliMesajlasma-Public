@@ -4,12 +4,12 @@ const KAYIT_KAPASITESI = 4096;
 function denemeSiniriOlustur({ sinir = 20, sureMs = 60_000 } = {}) {
   const denemeler = new Map();
 
-  return (anahtar) => {
+  function sinirla(anahtar) {
     const simdi = performance.now();
     // Kayıtlar sona erme sırasına göre eklenir; süresi dolanları baştan kaldır.
-    for (const [anahtar, kayit] of denemeler) {
+    for (const [kayitAnahtari, kayit] of denemeler) {
       if (kayit.bitis > simdi) break;
-      denemeler.delete(anahtar);
+      denemeler.delete(kayitAnahtari);
     }
 
     let kayit = denemeler.get(anahtar);
@@ -21,7 +21,14 @@ function denemeSiniriOlustur({ sinir = 20, sureMs = 60_000 } = {}) {
     if (kayit.deneme >= sinir) return false;
     kayit.deneme++;
     return true;
+  }
+
+  // Başarılı kimlik doğrulamasında ilgili hesabın hata sayacını sıfırlar.
+  sinirla.sifirla = (anahtar) => {
+    denemeler.delete(anahtar);
   };
+
+  return sinirla;
 }
 
 module.exports = { denemeSiniriOlustur };

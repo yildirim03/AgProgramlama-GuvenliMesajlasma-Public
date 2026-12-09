@@ -1,8 +1,12 @@
 const assert = require("node:assert/strict");
 const { once } = require("node:events");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
 const tls = require("node:tls");
 const { StringDecoder } = require("node:string_decoder");
 const { test } = require("node:test");
+const { loglayiciOlustur } = require("../server/loglayici");
 const {
   ISTEMCI_SATIR_SINIRI,
   GIRIS_ONAYI,
@@ -314,4 +318,27 @@ test("Satır okuyucu şifreli önek bölündüğünde geniş sınırı yalnız o
   oku("E|uzunmetin\n123456789\n");
   assert.deepEqual(satirlar, ["E2E|uzunmetin"]);
   assert.equal(asildi, 1);
+});
+
+test("Yapılandırılmış loglayıcı denetim ve hata kayıtlarını dosyalara yazar, sunucu bağlantı sınırını uygular", testAyarlari, async (t) => {
+  const dizin = fs.mkdtempSync(path.join(os.tmpdir(), "bsm451-log-"));
+  t.after(() => fs.rmSync(dizin, { recursive: true, force: true }));
+  const loglayici = loglayiciOlustur({ dizin, konsol: false });
+  const { sunucu, port } = await dinle(t, require("../test-destek/oturum").testSunucusu({
+    maxBaglanti: 42, loglayici,
+  }));
+  assert.equal(sunucu.maxConnections, 42);
+
+  const ali = await katil(t, port, "Ali");
+  ali.socket.end();
+  await ali.kapandi;
+  loglayici.hata("ornek_hata", { kod: "TEST" });
+  await loglayici.kapat();
+
+  const audit = fs.readFileSync(path.join(dizin, "audit.log"), "utf8").trim().split("\n").map(JSON.parse);
+  const error = fs.readFileSync(path.join(dizin, "error.log"), "utf8").trim().split("\n").map(JSON.parse);
+  assert.ok(audit.some((k) => k.olay === "giris_basarili" && k.kullanici === "Ali"));
+  assert.ok(audit.some((k) => k.olay === "oturum_kapandi" && k.kullanici === "Ali"));
+  assert.equal(error[0].olay, "ornek_hata");
+  assert.equal(error[0].kod, "TEST");
 });

@@ -56,6 +56,34 @@ function mesajDeposuOlustur(havuz) {
       return rows.map(({ bundle }) => bundle);
     },
 
+    // Gönderen hariç açık anahtarını yayımlamış tüm hesapları sabit sırayla döndürür.
+    async tumAnahtarlariBul(haricAd, sinir = ALICI_SINIRI) {
+      const { rows } = await havuz.query(
+        `SELECT k.bundle FROM public.users u JOIN public.user_public_keys k ON k.user_id = u.id
+         WHERE u.username <> $1
+         ORDER BY u.username COLLATE "C"
+         LIMIT $2`,
+        [haricAd, sinir],
+      );
+      return rows.map(({ bundle }) => bundle);
+    },
+
+    async tumGruplariBul(ad) {
+      const { rows } = await havuz.query(
+        `SELECT g.name AS ad,
+                COUNT(m.user_id)::int AS uye_sayisi,
+                COALESCE(BOOL_OR(u.username = $1), false) AS uye
+         FROM public.chat_groups g
+         LEFT JOIN public.chat_group_members m ON m.group_name = g.name
+         LEFT JOIN public.users u ON u.id = m.user_id
+         GROUP BY g.name
+         ORDER BY g.name COLLATE "C"
+         LIMIT $2`,
+        [ad, GRUP_SAYFA_SINIRI],
+      );
+      return rows.map((r) => ({ ad: r.ad, uyeSayisi: r.uye_sayisi, uye: r.uye }));
+    },
+
     async grupUyeleri(grup) {
       const { rows } = await havuz.query(
         `SELECT g.revision, u.username FROM public.chat_groups g

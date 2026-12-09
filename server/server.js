@@ -1,6 +1,8 @@
 const { once } = require("node:events");
+const { resolve } = require("node:path");
 const tls = require("node:tls");
 const { pgHavuzuOlustur } = require("../db/connection");
+const { loglayiciOlustur } = require("./loglayici");
 const { mesajDeposuOlustur } = require("./mesaj-deposu");
 const { sifreliSohbetOlustur } = require("./sifreli-sohbet");
 const { E2E_ONEK, E2E_SATIR_SINIRI, cerceveOku, cerceveYaz } = require("../e2e/tasima");
@@ -28,9 +30,12 @@ const {
 const BAGLANTI_DENEME_SINIRI = 5;
 const ESZAMANLI_KIMLIK_SINIRI = 4;
 const KAPANMA_SURESI_MS = 5_000;
+const VARSAYILAN_KEEPALIVE_MS = 30_000;
+const VARSAYILAN_MAX_BAGLANTI = 128;
+const SESSIZ_LOGLAYICI = Object.freeze({ bilgi() {}, hata() {}, async kapat() {} });
 
 // baglanti işleyicisi yalnızca TLS el sıkışması tamamlanan soketleri alır.
-function tlsSunucusuOlustur(baglanti, { key, cert }) {
+function tlsSunucusuOlustur(baglanti, { key, cert, loglayici = SESSIZ_LOGLAYICI, maxBaglanti = VARSAYILAN_MAX_BAGLANTI }) {
   if (!key || !cert) throw new Error("TLS sertifikası ve özel anahtar gerekli.");
 
   const sunucu = tls.createServer({
@@ -39,23 +44,40 @@ function tlsSunucusuOlustur(baglanti, { key, cert }) {
     minVersion: "TLSv1.2",
     handshakeTimeout: TLS_BEKLEME_MS,
   }, baglanti);
+  sunucu.maxConnections = maxBaglanti;
   sunucu.on("tlsClientError", (hata, socket) => {
-    console.error(`TLS el sıkışması başarısız (${hata.code ?? "TLS hatası"}).`);
+    const kod = hata.code ?? "TLS hatası";
+    console.error(`TLS el sıkışması başarısız (${kod}).`);
+    loglayici.hata("tls_hatasi", { kod });
     socket.destroy();
   });
   return sunucu;
 }
 
 // kullaniciServisi, TLS üzerinden gelen kayıt ve giriş isteklerini doğrular.
-function sunucuOlustur({ key, cert, kullaniciServisi, mesajDeposu, kimlikSuresiMs = KIMLIK_BEKLEME_MS }) {
+function sunucuOlustur({
+  key,
+  cert,
+  kullaniciServisi,
+  mesajDeposu,
+  kimlikSuresiMs = KIMLIK_BEKLEME_MS,
+  keepAliveMs = VARSAYILAN_KEEPALIVE_MS,
+  maxBaglanti = VARSAYILAN_MAX_BAGLANTI,
+  hesapDenemeSiniri,
+  gonderimSiniri,
+  loglayici = SESSIZ_LOGLAYICI,
+}) {
   const kullanicilar = new Map();
-  const sifreliKomutuIsle = sifreliSohbetOlustur(mesajDeposu, kullanicilar);
+  const gonderimIzni = denemeSiniriOlustur(gonderimSiniri ?? { sinir: 60, sureMs: 60_000 });
+  const sifreliKomutuIsle = sifreliSohbetOlustur(mesajDeposu, kullanicilar, { gonderimSiniri: gonderimIzni });
   const adresDenemesineIzinVer = denemeSiniriOlustur();
+  const hesapDenemesineIzinVer = denemeSiniriOlustur(hesapDenemeSiniri ?? { sinir: 10, sureMs: 5 * 60_000 });
   const parolaDenemesineIzinVer = denemeSiniriOlustur({ sinir: 5, sureMs: 5 * 60_000 });
   const hesapIslemleri = new Set();
   let devamEdenIslem = 0;
 
   return tlsSunucusuOlustur((socket) => {
+    if (keepAliveMs > 0) socket.setKeepAlive(true, keepAliveMs);
     let kullaniciAdi = null;
     let kapaniyor = false;
     let deneme = 0;
@@ -78,6 +100,7 @@ function sunucuOlustur({ key, cert, kullaniciServisi, mesajDeposu, kimlikSuresiM
 
       if (kullanicilar.get(kullaniciAdi) === socket) kullanicilar.delete(kullaniciAdi);
       console.log(`${kullaniciAdi} bağlantıyı kapattı.`);
+      loglayici.bilgi("oturum_kapandi", { kullanici: kullaniciAdi });
     }
 
     function cevapYaz(mesaj) {
@@ -115,6 +138,7 @@ function sunucuOlustur({ key, cert, kullaniciServisi, mesajDeposu, kimlikSuresiM
         if (kapaniyor || socket.destroyed) return;
 
         if (!sonuc.ok) {
+          loglayici.bilgi("kimlik_reddedildi", { komut, kod: sonuc.kod });
           const mesaj = sonuc.kod === "SERVIS_HATASI"
             ? "Kimlik hizmeti şu anda kullanılamıyor."
             : kayit ? "Kayıt oluşturulamadı. Kullanıcı adını ve parola koşullarını kontrol et." : GECERSIZ_KIMLIK;
@@ -123,6 +147,7 @@ function sunucuOlustur({ key, cert, kullaniciServisi, mesajDeposu, kimlikSuresiM
         }
 
         if (kayit) {
+          loglayici.bilgi("kayit_basarili", { kullanici: sonuc.kullanici.username });
           cevapYaz(KAYIT_ONAYI);
           return;
         }
@@ -134,7 +159,9 @@ function sunucuOlustur({ key, cert, kullaniciServisi, mesajDeposu, kimlikSuresiM
         }
         kullaniciAdi = ad;
         kullanicilar.set(ad, socket);
+        hesapDenemesineIzinVer.sifirla(ad);
         clearTimeout(kimlikSuresi);
+        loglayici.bilgi("giris_basarili", { kullanici: ad });
         cevapYaz(GIRIS_ONAYI);
       } catch {
         if (!kapaniyor && !socket.destroyed) {
@@ -168,8 +195,10 @@ function sunucuOlustur({ key, cert, kullaniciServisi, mesajDeposu, kimlikSuresiM
       try {
         const sonuc = await kullaniciServisi.parolaDegistir(kullaniciAdi, ...alanlar);
         if (kapaniyor || socket.destroyed) return;
-        if (sonuc.ok) baglantiyiBitir(cerceveYaz(["sonuc", id, true]));
-        else if (sonuc.kod === "SERVIS_HATASI") belirsizYanit();
+        if (sonuc.ok) {
+          loglayici.bilgi("parola_degisti", { kullanici: kullaniciAdi });
+          baglantiyiBitir(cerceveYaz(["sonuc", id, true]));
+        } else if (sonuc.kod === "SERVIS_HATASI") belirsizYanit();
         else hataYaz(id, sonuc.kod === "GECERSIZ_KIMLIK" ? "Mevcut hesap parolası yanlış veya değişmiş." : sonuc.mesaj);
       } catch {
         if (!kapaniyor && !socket.destroyed) belirsizYanit();
@@ -199,6 +228,13 @@ function sunucuOlustur({ key, cert, kullaniciServisi, mesajDeposu, kimlikSuresiM
       if (!bilgiler) {
         cevapYaz(KIMLIK_HATASI + (komut === "LOGIN" ? GECERSIZ_KIMLIK : "Geçersiz kayıt isteği."));
         return;
+      }
+      if (komut === "LOGIN") {
+        const hesap = kullaniciAdiniDogrula(bilgiler[0]);
+        if (hesap !== null && !hesapDenemesineIzinVer(hesap)) {
+          loglayici.bilgi("hesap_deneme_siniri", { kullanici: hesap });
+          return baglantiyiBitir(KIMLIK_KAPANISI + "Çok fazla kimlik denemesi. Daha sonra tekrar dene.");
+        }
       }
       if (devamEdenIslem >= ESZAMANLI_KIMLIK_SINIRI) {
         cevapYaz(KIMLIK_HATASI + "Kimlik hizmeti meşgul. Tekrar dene.");
@@ -258,21 +294,24 @@ function sunucuOlustur({ key, cert, kullaniciServisi, mesajDeposu, kimlikSuresiM
     });
     socket.on("error", (hata) => {
       console.error(`İstemci bağlantı hatası (${hata.code ?? "soket hatası"}).`);
+      loglayici.hata("soket_hatasi", { kod: hata.code ?? "soket hatası", kullanici: kullaniciAdi });
       baglantiyiTemizle();
     });
     socket.on("end", baglantiyiTemizle);
     socket.on("close", baglantiyiTemizle);
-  }, { key, cert });
+  }, { key, cert, loglayici, maxBaglanti });
 }
 
 // Tek bir havuz açar. Sunucu kapanırken yeni bağlantıları durdurur ve havuzu boşaltır.
 async function sunucuyuBaslat() {
   const host = process.env.CHAT_BIND_HOST?.trim() || YEREL_ADRES;
   const port = sohbetPortunuOku();
-  const key = tlsDosyasiOku("TLS_KEY_FILE", "certs/server-key.pem");
-  const cert = tlsDosyasiOku("TLS_CERT_FILE", "certs/server-cert.pem");
+  const key = tlsDosyasiOku("TLS_KEY_FILE", resolve(__dirname, "..", "certs", "server-key.pem"));
+  const cert = tlsDosyasiOku("TLS_CERT_FILE", resolve(__dirname, "..", "certs", "server-cert.pem"));
+  const logDizini = process.env.LOG_DIR?.trim() || undefined;
+  const loglayici = logDizini ? loglayiciOlustur({ dizin: logDizini, konsol: false }) : SESSIZ_LOGLAYICI;
   const havuz = pgHavuzuOlustur({
-    max: ESZAMANLI_KIMLIK_SINIRI,
+    max: 10,
     statement_timeout: 5000,
     query_timeout: 6000,
   });
@@ -285,7 +324,7 @@ async function sunucuyuBaslat() {
       "SELECT sha256, envelope_header FROM public.offline_messages LIMIT 0; SELECT 1 FROM public.user_public_keys LIMIT 0; SELECT 1 FROM public.chat_group_members LIMIT 0",
     ).catch(() => { throw new Error("E2E şeması eksik. npm run db:init çalıştır."); });
     const sunucu = sunucuOlustur({
-      key, cert, kullaniciServisi: kullaniciServisiOlustur(havuz), mesajDeposu: mesajDeposuOlustur(havuz),
+      key, cert, kullaniciServisi: kullaniciServisiOlustur(havuz), mesajDeposu: mesajDeposuOlustur(havuz), loglayici,
     });
     const soketler = new Set();
     sunucu.on("connection", (socket) => {
@@ -301,6 +340,7 @@ async function sunucuyuBaslat() {
       kapaniyor = true;
       sunucu.close();
       for (const socket of soketler) socket.destroy();
+      void loglayici.kapat();
       void havuz.end().catch(() => {
         console.error("PostgreSQL bağlantı havuzu kapatılamadı.");
         process.exitCode = 1;

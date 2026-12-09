@@ -21,7 +21,7 @@ test("TLS parola komutu oturum ister, hedef hesap almaz ve eşzamanlı ikinci is
   await anonim.oku(GIRIS_GEREKLI);
   const ali = await giris(t, port, "Ali");
   await assert.rejects(ali.iste(PAROLA_DEGISTIR_KOMUTU, "Deniz", testParolasi, yeni), /Geçersiz parola değiştirme/);
-  await assert.rejects(ali.iste(PAROLA_DEGISTIR_KOMUTU, testParolasi, "abcdefghi"), /en az 10 karakter/);
+  await assert.rejects(ali.iste(PAROLA_DEGISTIR_KOMUTU, testParolasi, "abcdef"), /en az 7 karakter/);
   const [ilk, ikinci] = await Promise.allSettled([
     ali.iste(PAROLA_DEGISTIR_KOMUTU, testParolasi, yeni),
     ali.iste(PAROLA_DEGISTIR_KOMUTU, testParolasi, "Diğer sentetik parola"),

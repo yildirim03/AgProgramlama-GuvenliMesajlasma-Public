@@ -97,12 +97,30 @@ function webSunucusuOlustur(ayarlar) {
   const dosyalar = new Map([
     ["/", ["index.html", "text/html"]],
     ["/stil.css", ["stil.css", "text/css"]],
-    ["/arayuz.js", ["arayuz.js", "text/javascript"]],
+    ["/js/dogrulama.js", ["js/dogrulama.js", "text/javascript"]],
+    ["/js/api.js", ["js/api.js", "text/javascript"]],
+    ["/js/denetci.js", ["js/denetci.js", "text/javascript"]],
+    ["/js/uygulama.js", ["js/uygulama.js", "text/javascript"]],
   ].map(([yol, [ad, tur]]) => [yol, [readFileSync(join(__dirname, "public", ad)), tur]]));
   const oturumlar = new Map();
 
+  function akisiKapat(kayit, akis) {
+    kayit.olayAkislari.delete(akis);
+    clearInterval(akis.saat);
+    if (!akis.yanit.destroyed && !akis.yanit.writableEnded) akis.yanit.end();
+  }
+
+  function olayYayinla(kayit) {
+    for (const akis of kayit.olayAkislari) {
+      if (!akis.yanit.destroyed && !akis.yanit.writableEnded) {
+        akis.yanit.write("event: degisim\ndata: {}\n\n");
+      }
+    }
+  }
+
   function kaydiKapat(kayit) {
     oturumlar.delete(kayit.id);
+    for (const akis of [...kayit.olayAkislari]) akisiKapat(kayit, akis);
     return kayit.istemci.kapat();
   }
 
@@ -125,20 +143,48 @@ function webSunucusuOlustur(ayarlar) {
     return { ...kayit.istemci.durumOku(), kalanMs };
   }
 
+  function olayAkisiAc(istek, yanit, kayit) {
+    if (kayit.olayAkislari.size >= 2) {
+      const ilk = kayit.olayAkislari.values().next().value;
+      akisiKapat(kayit, ilk);
+    }
+    yanit.writeHead(200, {
+      "Content-Type": "text/event-stream; charset=utf-8",
+      "Cache-Control": "no-store",
+      Connection: "keep-alive",
+    });
+    yanit.write(": bagli\n\n");
+    const saatlik = setInterval(() => {
+      if (!yanit.destroyed && !yanit.writableEnded) yanit.write(": ok\n\n");
+    }, 25_000).unref();
+    const akis = { yanit, saat: saatlik };
+    kayit.olayAkislari.add(akis);
+    istek.once("close", () => akisiKapat(kayit, akis));
+    yanit.once("close", () => akisiKapat(kayit, akis));
+  }
+
   async function apiIsle(istek, yanit, url) {
     const { pathname: yol } = url;
     const { method: yontem } = istek;
-    if (istek.headers["x-bsm451-ui"] !== "1" || !["GET", "POST"].includes(yontem)) {
-      throw new IstekHatasi(403, "Arayüz isteği doğrulanamadı.");
-    }
     suresiDolanlariKapat();
     const id = cerezOku(istek);
     let kayit = TOKEN_BICIMI.test(id) ? oturumlar.get(id) : undefined;
 
+    if (yol === "/api/olaylar" && yontem === "GET") {
+      if (!kayit) throw new IstekHatasi(401, "Web oturumu sona erdi.");
+      olayAkisiAc(istek, yanit, kayit);
+      return;
+    }
+    if (istek.headers["x-bsm451-ui"] !== "1" || !["GET", "POST"].includes(yontem)) {
+      throw new IstekHatasi(403, "Arayüz isteği doğrulanamadı.");
+    }
+
     if (yol === "/api/oturum" && yontem === "GET") {
       if (!kayit) {
         if (oturumlar.size >= OTURUM_SINIRI) throw new IstekHatasi(503, "Çok fazla yerel oturum açık.");
-        kayit = { istemci: webOturumuOlustur(ayarlar.tls, ayarlar.kasaAc), mesgul: false };
+        const yeniKayit = { olayAkislari: new Set(), mesgul: false };
+        yeniKayit.istemci = webOturumuOlustur(ayarlar.tls, ayarlar.kasaAc, () => olayYayinla(yeniKayit));
+        kayit = yeniKayit;
         oturumuYenile(yanit, kayit);
       }
       return jsonYaz(yanit, 200, { csrf: kayit.csrf, ...durumOku(kayit) });
@@ -216,9 +262,21 @@ function webSunucusuOlustur(ayarlar) {
         sonuc = await istemci.grupIsle(veri.islem, grupAdiOku(veri.ad));
       } else if (yol === "/api/grup-uyeler") {
         sonuc = { uyeler: await istemci.grupUyeleri(sohbetHedefiOku("grup", veri.ad, istemci)) };
+      } else if (yol === "/api/yayin-alicilar") {
+        sonuc = { alicilar: await istemci.yayinAlicilari() };
+      } else if (yol === "/api/tum-gruplar") {
+        sonuc = { gruplar: await istemci.tumGruplar() };
+      } else if (yol === "/api/kullanicilar") {
+        sonuc = { kullanicilar: await istemci.kullanicilar() };
+      } else if (yol === "/api/mesaj-gor") {
+        sonuc = { mesaj: await istemci.mesajiGoster(veri.id) };
       } else if (yol === "/api/gonder") {
         const tur = veri.tur ?? "ozel";
         sonuc = await istemci.gonder(tur, sohbetHedefiOku(tur, veri.ad, istemci), veri.metin);
+      } else if (yol === "/api/giden-dene") {
+        await istemci.gideniTekrarDene(veri.id);
+      } else if (yol === "/api/giden-sil") {
+        await istemci.gideniSil(veri.id);
       } else if (yol === "/api/bekleyen") {
         await istemci.bekleyen();
       } else {

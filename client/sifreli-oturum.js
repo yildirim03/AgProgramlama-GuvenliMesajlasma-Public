@@ -90,17 +90,15 @@ function sifreliOturumOlustur({ ad, kasa, iste, yaz, sunucuBildirimi = yaz, uyar
 
   const kayitliIz = (hesap) => kasa.oku().guven.find(([ad]) => ad === hesap)?.[1];
 
-  function guvenilirKimlik(bulunan) {
+  // İlk temasta (TOFU) şifrelemeye ve karantinaya izin verir; değişen anahtarı her durumda engeller.
+  function kimlikCoz(bulunan) {
     const kimlik = demetiDogrula(bulunan);
-    if (kimlik.ad === ad && kimlik.parmakIzi === yerel.parmakIzi) return kimlik;
+    if (kimlik.ad === ad && kimlik.parmakIzi === yerel.parmakIzi) return { kimlik, dogrulandi: true };
     const pin = kayitliIz(kimlik.ad);
-
-    if (pin !== kimlik.parmakIzi) {
-      const yeni = `${kimlik.ad} → ${kimlik.parmakIzi}`;
-      if (pin) throw new Error(`Anahtar değişikliği! ${yeni}. Önceki iz ${pin}. Ayrı kanaldan doğrula.`);
-      throw new Error(`Onaysız anahtar ${yeni}. Ayrı kanaldan doğrulayıp /guven kullan.`);
+    if (pin && pin !== kimlik.parmakIzi) {
+      throw new Error(`Anahtar değişikliği! ${kimlik.ad} → ${kimlik.parmakIzi}. Önceki iz ${pin}. Ayrı kanaldan doğrula.`);
     }
-    return kimlik;
+    return { kimlik, dogrulandi: pin === kimlik.parmakIzi };
   }
 
   async function anahtarBul(hesap) {
@@ -127,6 +125,12 @@ function sifreliOturumOlustur({ ad, kasa, iste, yaz, sunucuBildirimi = yaz, uyar
     await kasa.guncelle((durum) => {
       durum.guven = durum.guven.filter(([ad]) => ad !== hesap);
       durum.guven.push([hesap, iz]);
+      for (const kayit of durum.gelen) {
+        if (kayit.gonderen === hesap && kayit.gonderenIz === iz) {
+          kayit.guven = "dogrulandi";
+          kayit.goruldu = true;
+        }
+      }
     });
   }
 
@@ -139,16 +143,43 @@ function sifreliOturumOlustur({ ad, kasa, iste, yaz, sunucuBildirimi = yaz, uyar
     return yanit;
   }
 
-  async function grupUyeleri(grup) {
-    if (!hazir || !gecerliGrup(grup)) throw new Error(GRUP_ADI_HATASI);
-    const uyeler = await iste("grup-uyeler", grup);
-    if (!Array.isArray(uyeler) || uyeler.length > ALICI_SINIRI + 1) throw new Error("Geçersiz üye listesi.");
+  function uyeleriCoz(uyeler, sinir) {
+    if (!Array.isArray(uyeler) || uyeler.length > sinir) throw new Error("Geçersiz üye listesi.");
     return uyeler.map((uye) => {
-      if (!Array.isArray(uye) || uye.length !== 2 || !gecerliAd(uye[0])) throw new Error("Geçersiz grup üyesi.");
-      const [hesap, demet] = uye;
+      if (!Array.isArray(uye) || (uye.length !== 2 && uye.length !== 3) || !gecerliAd(uye[0])) {
+        throw new Error("Geçersiz grup üyesi.");
+      }
+      const [hesap, demet, cevrimici] = uye;
       const kimlik = demet === null ? null : demetiDogrula(demet);
       if (kimlik && kimlik.ad !== hesap) throw new Error("Açık anahtar grup üyesine ait değil.");
-      return { ad: hesap, ...izDurumu(hesap, kimlik?.parmakIzi ?? null) };
+      return { ad: hesap, cevrimici: Boolean(cevrimici), ...izDurumu(hesap, kimlik?.parmakIzi ?? null) };
+    });
+  }
+
+  async function grupUyeleri(grup) {
+    if (!hazir || !gecerliGrup(grup)) throw new Error(GRUP_ADI_HATASI);
+    return uyeleriCoz(await iste("grup-uyeler", grup), ALICI_SINIRI + 1);
+  }
+
+  async function yayinAlicilari() {
+    if (!hazir) throw new Error("Anahtar kasası henüz hazır değil.");
+    return uyeleriCoz(await iste("yayin-alicilar"), ALICI_SINIRI);
+  }
+
+  async function kullanicilariOku() {
+    if (!hazir) throw new Error("Anahtar kasası henüz hazır değil.");
+    return uyeleriCoz(await iste("kullanicilar"), ALICI_SINIRI);
+  }
+
+  async function tumGruplariOku() {
+    if (!hazir) throw new Error("Anahtar kasası henüz hazır değil.");
+    const gruplar = await iste("tum-gruplar");
+    if (!Array.isArray(gruplar) || gruplar.length > GRUP_SAYFA_SINIRI) throw new Error("Geçersiz grup listesi.");
+    return gruplar.map((kayit) => {
+      if (!kayit || !gecerliGrup(kayit.ad) || !Number.isInteger(kayit.uyeSayisi) || typeof kayit.uye !== "boolean") {
+        throw new Error("Geçersiz grup listesi.");
+      }
+      return { ad: kayit.ad, uyeSayisi: kayit.uyeSayisi, uye: kayit.uye };
     });
   }
 
@@ -182,15 +213,33 @@ function sifreliOturumOlustur({ ad, kasa, iste, yaz, sunucuBildirimi = yaz, uyar
     } else {
       const ad = paket.h[1];
       if (!anahtarlar.has(ad)) anahtarlar.set(ad, await anahtarBul(ad));
-      const kaynak = guvenilirKimlik(anahtarlar.get(ad));
+      const { kimlik: kaynak, dogrulandi } = kimlikCoz(anahtarlar.get(ad));
       const metin = mesajiAc(paket, kaynak, yerel, kasa.kimlik);
       const satir = satirBicimle(paket.h, metin);
       const [, gonderen, , tur, grup] = paket.h;
+      const zaman = Number.isSafeInteger(paket.h[8]) ? paket.h[8] : Date.now();
       const hedef = tur === "grup" ? grup : tur === "ozel" ? gonderen : null;
-      await kasa.guncelle((durum) => durum.gelen.push({ id, hash, satir, zaman: Date.now(), tur, hedef, gonderen }));
-      yaz(satir);
+      const guven = dogrulandi ? "dogrulandi" : "dogrulanmamis";
+      await kasa.guncelle((durum) => durum.gelen.push({
+        id, hash, satir, metin, zaman, tur, hedef, gonderen, gonderenIz: kaynak.parmakIzi, guven, goruldu: dogrulandi,
+      }));
+      if (dogrulandi) yaz(satir);
+      else uyar(`[Doğrulanmamış] ${gonderen} mesaj gönderdi (${id}). /mesaj-gor ${id} veya /guven ${gonderen} ${kaynak.parmakIzi}`);
     }
     await iste("teslim", id, hash);
+  }
+
+  async function mesajiGoster(id) {
+    if (!hazir) throw new Error("Anahtar kasası henüz hazır değil.");
+    if (!mesajKimligiMi(id)) throw new Error("Geçersiz mesaj kimliği.");
+    let bulunan = null;
+    await kasa.guncelle((durum) => {
+      const kayit = durum.gelen.find((oge) => oge.id === id);
+      if (!kayit) throw new Error("Mesaj kasada bulunamadı.");
+      kayit.goruldu = true;
+      bulunan = { ...kayit };
+    });
+    return bulunan;
   }
 
   function bekleyenleriAl() {
@@ -209,7 +258,11 @@ function sifreliOturumOlustur({ ad, kasa, iste, yaz, sunucuBildirimi = yaz, uyar
               || !/^[1-9]\d{0,18}$/.test(sayfa.sonraki) || BigInt(sayfa.sonraki) <= BigInt(son)))) {
             throw new Error("Geçersiz teslim sayfası.");
           }
-          if (sayfa.bozuk) uyar("Bozuk bekleyen mesajlar teslim edilmedi.");
+          if (sayfa.bozuk && !uyarilar.has("bozuk")) {
+            if (uyarilar.size >= 128) uyarilar.clear();
+            uyarilar.add("bozuk");
+            uyar("Bozuk bekleyen mesajlar teslim edilmedi.");
+          }
           const anahtarlar = new Map();
           for (const kayit of sayfa.paketler) {
             try {
@@ -236,6 +289,8 @@ function sifreliOturumOlustur({ ad, kasa, iste, yaz, sunucuBildirimi = yaz, uyar
       if (giden.gecmiseAl && durum.giden.some(({ id }) => id === giden.id)) {
         (durum.gonderilen ??= []).push({
           id: giden.id, tur: giden.tur, hedef: giden.hedef, metin: giden.metin, zaman: giden.zaman,
+          hash: giden.hash, aliciSayisi: giden.aliciSayisi, dogrulanmamis: giden.dogrulanmamis,
+          aliciZarflari: giden.aliciZarflari,
         });
       }
       durum.giden = durum.giden.filter(({ id }) => id !== giden.id);
@@ -258,14 +313,20 @@ function sifreliOturumOlustur({ ad, kasa, iste, yaz, sunucuBildirimi = yaz, uyar
       throw new Error(`Mesaj boş olamaz ve en fazla ${MESAJ_BAYT_SINIRI} UTF-8 baytı olabilir.`);
     }
     const { demetler, surum } = await iste("hedefler", tur, hedef);
-    if (!demetler.length) return { aliciSayisi: 0 };
-    const hedefler = demetler.map(guvenilirKimlik);
+    if (!demetler.length) return { aliciSayisi: 0, dogrulanmamis: [] };
+    const cozulmus = demetler.map(kimlikCoz);
+    const hedefler = cozulmus.map(({ kimlik }) => kimlik);
+    const dogrulanmamis = cozulmus.filter(({ dogrulandi }) => !dogrulandi).map(({ kimlik }) => kimlik.ad);
     if (tur === "ozel" && (hedefler.length !== 1 || hedefler[0].ad !== hedef)) {
       throw new Error("Açık anahtar istenen alıcıya ait değil.");
     }
     const paketler = hedefler.map((alici) =>
       mesajiSifrele(metin, yerel, kasa.kimlik, alici, tur, tur === "grup" ? hedef : null));
-    const giden = { id: paketler[0].h[0], tur, hedef, surum, paketler, metin };
+    const aliciZarflari = paketler.map((p) => ({ alici: p.h[2], id: p.h[0], hash: paketHashi(p) }));
+    const giden = {
+      id: paketler[0].h[0], tur, hedef, surum, paketler, metin,
+      hash: paketHashi(paketler[0]), aliciSayisi: paketler.length, dogrulanmamis, aliciZarflari,
+    };
     if (gecmiseAl) Object.assign(giden, { gecmiseAl: true, zaman: Date.now() });
     await kasa.guncelle((durum) => durum.giden.push(giden));
     try {
@@ -276,11 +337,41 @@ function sifreliOturumOlustur({ ad, kasa, iste, yaz, sunucuBildirimi = yaz, uyar
         neden: hata.message,
       });
     }
-    return { aliciSayisi: paketler.length };
+    return { aliciSayisi: paketler.length, dogrulanmamis };
   }
 
   async function terminalGonder(tur, hedef, metin) {
-    if (!(await sifreliGonder(tur, hedef, metin)).aliciSayisi) yaz("Uygun alıcı bulunamadı.");
+    const sonuc = await sifreliGonder(tur, hedef, metin);
+    if (!sonuc.aliciSayisi) yaz("Uygun alıcı bulunamadı.");
+    else if (sonuc.dogrulanmamis?.length) {
+      uyar("Not: Doğrulanmamış anahtarla şifrelendi: " + sonuc.dogrulanmamis.join(", "));
+    }
+  }
+
+  async function gideniTekrarDene(id) {
+    if (!hazir) throw new Error("Anahtar kasası henüz hazır değil.");
+    if (id !== undefined) {
+      if (!mesajKimligiMi(id)) throw new Error("Geçersiz gönderim kimliği.");
+      const giden = kasa.oku().giden.find((kayit) => kayit.id === id);
+      if (!giden) throw new Error("Bekleyen gönderim bulunamadı.");
+      await gidenKaydiGonder(giden);
+      return true;
+    }
+    await gidenleriGonder();
+    return true;
+  }
+
+  async function gideniSil(id) {
+    if (!hazir) throw new Error("Anahtar kasası henüz hazır değil.");
+    if (!mesajKimligiMi(id)) throw new Error("Geçersiz gönderim kimliği.");
+    let silindi = false;
+    await kasa.guncelle((durum) => {
+      const onceki = durum.giden.length;
+      durum.giden = durum.giden.filter((giden) => giden.id !== id);
+      silindi = durum.giden.length !== onceki;
+    });
+    if (!silindi) throw new Error("Bekleyen gönderim bulunamadı.");
+    return true;
   }
 
   async function komut(satir) {
@@ -303,7 +394,13 @@ function sifreliOturumOlustur({ ad, kasa, iste, yaz, sunucuBildirimi = yaz, uyar
     }
     if (satir === "/bekleyen") return bekleyenleriAl();
     if (satir === "/gecmis") {
-      for (const { satir } of kasa.oku().gelen) if (satir !== undefined) yaz(satir);
+      for (const kayit of kasa.oku().gelen) {
+        if (kayit.guven === "dogrulanmamis" && kayit.goruldu === false) {
+          yaz(`[Doğrulanmamış] ${kayit.gonderen ?? "Bilinmeyen"} mesaj gönderdi (${kayit.id}). /mesaj-gor ${kayit.id}`);
+        } else if (kayit.satir !== undefined) {
+          yaz(kayit.satir);
+        }
+      }
       return;
     }
     if (satir === "/gecmis-temizle") {
@@ -319,26 +416,58 @@ function sifreliOturumOlustur({ ad, kasa, iste, yaz, sunucuBildirimi = yaz, uyar
       return;
     }
     if (satir === "/giden-dene") return gidenleriGonder();
+    if (satir === "/yardim") {
+      yaz("Komutlar: @kullanici metin, /anahtar [kullanici], /guven kullanici iz, /kisiler, /tum-gruplar, /gruplar, /grup-olustur, /grup-katil, /grup-ayril, /grup-uyeler, /grup-mesaj, /mesaj-gor id, /bekleyen, /gecmis, /gecmis-temizle, /giden, /giden-dene, /giden-sil id");
+      return;
+    }
+    if (satir === "/gruplar") {
+      const liste = await gruplariOku();
+      yaz(liste.length ? "Grupların: " + liste.join(", ") : "Üye olduğun grup yok.");
+      return;
+    }
+    if (satir === "/tum-gruplar") {
+      const liste = await tumGruplariOku();
+      if (!liste.length) return yaz("Henüz oluşturulmuş grup yok.");
+      for (const g of liste) yaz(`${g.ad} (${g.uyeSayisi} üye · ${g.uye ? "üyesin" : "katılabilirsin"})`);
+      return;
+    }
+    if (satir === "/kisiler") {
+      const liste = await kullanicilariOku();
+      if (!liste.length) return yaz("Kayıtlı başka kullanıcı yok.");
+      for (const k of liste) {
+        const guven = k.dogrulandi ? "doğrulandı" : k.onceki ? "ANAHTAR DEĞİŞTİ" : "doğrulanmadı";
+        yaz(`${k.ad} [${k.cevrimici ? "çevrimiçi" : "çevrimdışı"} · ${guven}] → ${k.iz ?? "-"}`);
+      }
+      return;
+    }
+    if (satir.startsWith("/mesaj-gor ")) {
+      const kayit = await mesajiGoster(satir.slice(11).trim());
+      yaz(`[Doğrulanmamış] ${kayit.satir}`);
+      return;
+    }
     if (satir.startsWith("/giden-sil ")) {
-      const id = satir.slice(11).trim();
-      if (!mesajKimligiMi(id)) throw new Error("Geçersiz gönderim kimliği.");
-      await kasa.guncelle((durum) => { durum.giden = durum.giden.filter((giden) => giden.id !== id); });
+      await gideniSil(satir.slice(11).trim());
       return;
     }
     const grupKomutu = grupKomutunuAyir(satir);
     if (grupKomutu) {
-      const { islem, ad, metin } = grupKomutu;
-      if (islem === "mesaj") return terminalGonder("grup", ad, metin);
+      const { islem, ad: grup, metin } = grupKomutu;
+      if (islem === "mesaj") return terminalGonder("grup", grup, metin);
       if (islem === "uyeler") {
-        const { demetler } = await iste("hedefler", "grup", ad);
-        for (const demet of demetler) {
-          const kimlik = demetiDogrula(demet);
-          const pin = kayitliIz(kimlik.ad);
-          yaz(`${kimlik.ad} → ${kimlik.parmakIzi} (${pin === kimlik.parmakIzi ? "doğrulandı" : pin ? "ANAHTAR DEĞİŞTİ" : "doğrulanmadı"})`);
+        const uyeler = await grupUyeleri(grup);
+        const sirali = [...uyeler.filter((u) => u.ad !== ad), ...uyeler.filter((u) => u.ad === ad)];
+        for (const uye of sirali) {
+          const durum = uye.ad === ad ? "sen"
+            : !uye.iz ? "anahtar yok"
+              : uye.dogrulandi ? "doğrulandı" : uye.onceki ? "ANAHTAR DEĞİŞTİ" : "doğrulanmadı";
+          yaz(`${uye.ad} → ${uye.iz ?? "-"} (${durum})`);
         }
         return;
       }
-      return sunucuBildirimi(await grupIsle(islem, ad));
+      return sunucuBildirimi(await grupIsle(islem, grup));
+    }
+    if (satir.startsWith("/")) {
+      throw new Error("Bilinmeyen komut. Komutları görmek için /yardim yaz.");
     }
     if (satir.startsWith("@")) {
       const [, girdi, metin] = /^@(\S+) (.*)$/u.exec(satir) ?? [];
@@ -355,7 +484,13 @@ function sifreliOturumOlustur({ ad, kasa, iste, yaz, sunucuBildirimi = yaz, uyar
     anahtaraGuven,
     grupIsle,
     grupUyeleri,
+    yayinAlicilari,
+    kullanicilariOku,
+    tumGruplariOku,
     gruplariOku,
+    mesajiGoster,
+    gideniTekrarDene,
+    gideniSil,
     mesajGonder(tur, hedef, metin) {
       const gecerli = tur === "ozel" ? gecerliAd(hedef) && hedef !== ad
         : tur === "grup" ? gecerliGrup(hedef) : tur === "yayin" && hedef === null;

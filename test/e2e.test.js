@@ -84,7 +84,7 @@ test("Kasa kalıcı ve parola korumalıdır, yanlış parola yeni anahtar yazmaz
   await yeniden.kapat();
 });
 
-test("İlk temas açık onay ister, değiştirilen anahtar gönderimi durdurur", ayar, async (t) => {
+test("İlk temas karantina ve onay sunar, değiştirilen anahtar gönderimi durdurur", ayar, async (t) => {
   const depo = bellekDeposuOlustur();
   const degistirilmis = demetOlustur("Deniz", kimlikOlustur());
   let degistir = false;
@@ -95,26 +95,41 @@ test("İlk temas açık onay ister, değiştirilen anahtar gönderimi durdurur",
         const demetler = await depo.anahtarlariBul(adlar);
         return demetler.map((d) => degistir && d[0] === "Deniz" ? degistirilmis : d);
       },
+      async tumAnahtarlariBul(haricAd, sinir) {
+        const demetler = await depo.tumAnahtarlariBul(haricAd, sinir);
+        return demetler.map((d) => degistir && d[0] === "Deniz" ? degistirilmis : d);
+      },
     },
   }));
   const ali = await katil(t, port, "Ali", bellekKasaAc("Ali", []));
-  const deniz = await katil(t, port, "Deniz");
-  await ali.sohbet("@Deniz saklı mesaj");
-  await ali.oku(/^Onaysız anahtar Deniz/);
-  assert.equal(depo.satirlar.size, 0);
+  const deniz = await katil(t, port, "Deniz", bellekKasaAc("Deniz", []));
+  await ali.sohbet("@Deniz ilk temas mesajı");
+  await ali.oku("Not: Doğrulanmamış anahtarla şifrelendi: Deniz");
+  let gelenId;
+  await deniz.oku((satir) => {
+    const eslesen = /^\[Doğrulanmamış\] Ali mesaj gönderdi \(([0-9a-f-]+)\)/.exec(satir);
+    assert.ok(eslesen, `Beklenmeyen karantina satırı: ${satir}`);
+    gelenId = eslesen[1];
+  });
+  await deniz.sohbet(`/mesaj-gor ${gelenId}`);
+  await deniz.oku("[Doğrulanmamış] [Özel] Ali: ilk temas mesajı");
+  assert.equal(depo.satirlar.size, 1);
 
   const iz = demetiDogrula(demetOlustur("Deniz", testKimligi("Deniz"))).parmakIzi;
   await ali.sohbet("/guven Deniz " + "0".repeat(64));
   await ali.oku("Parmak izi eşleşmiyor.");
   await ali.sohbet("/guven Deniz " + iz);
   await ali.oku("Parmak izi kaydedildi.");
-  await ali.sohbet("@Deniz saklı mesaj");
-  await deniz.oku("[Özel] Ali: saklı mesaj");
+  await ali.sohbet("@Deniz doğrulanmış mesaj");
+  await deniz.oku(/^\[Doğrulanmamış\] Ali mesaj gönderdi/);
+  const aliIz = demetiDogrula(demetOlustur("Ali", testKimligi("Ali"))).parmakIzi;
+  await deniz.sohbet(`/guven Ali ${aliIz}`);
+  await deniz.oku("Parmak izi kaydedildi.");
 
   degistir = true;
   await ali.sohbet("@Deniz yeni mesaj");
   await ali.oku(/^Anahtar değişikliği!/);
-  assert.equal(depo.satirlar.size, 1);
+  assert.equal(depo.satirlar.size, 2);
 });
 
 test("Grup sürümü değişince eski alıcı zarfları kabul edilmez", ayar, async (t) => {
@@ -313,4 +328,87 @@ test("Var olan boşluklu grubun üyesi çevrimdışı şifreli mesajı alıp ona
   await deniz.sohbet(`/grup-ayril ${arguman}`);
   await deniz.oku(`${eskiAd} grubundan ayrıldın.`);
   assert.deepEqual((await depo.grupUyeleri(eskiAd)).uyeler, ["Ali"]);
+});
+
+test("Sunucu oturum içi aşırı gönderim hızını sınırlar", ayar, async (t) => {
+  const { port } = await dinle(t, testSunucusu({ gonderimSiniri: { sinir: 2, sureMs: 60_000 } }));
+  const ali = await katil(t, port, "Ali");
+  const deniz = await katil(t, port, "Deniz");
+  await ali.sohbet("@Deniz ilk");
+  await deniz.oku("[Özel] Ali: ilk");
+  await ali.sohbet("@Deniz ikinci");
+  await deniz.oku("[Özel] Ali: ikinci");
+  await ali.sohbet("@Deniz üçüncü");
+  await ali.oku(/Gönderim bekliyor.*Çok hızlı mesaj gönderiyorsun/);
+});
+
+test("İmzalı zarf gönderim zamanını korur, yayın çevrimdışıya da gider ve keşif CLI komutları çalışır", ayar, async (t) => {
+  const depo = bellekDeposuOlustur();
+  const { port } = await dinle(t, testSunucusu({ mesajDeposu: depo }));
+  const ali = await katil(t, port, "Ali", bellekKasaAc("Ali", ["Deniz"]));
+  const denizKasa = bellekKasaAc("Deniz", ["Ali"]);
+  const deniz = await katil(t, port, "Deniz", denizKasa);
+  const canKasa = bellekKasaAc("Can", ["Ali"]);
+  const can = await katil(t, port, "Can", canKasa);
+
+  // Can çevrimdışı olsa da açık anahtarı kayıtlı olduğu için yayını sonradan almalı
+  await cik(can);
+  await ali.sohbet("herkese duyuru");
+  await deniz.oku("Ali: herkese duyuru");
+  await ali.oku("Not: Doğrulanmamış anahtarla şifrelendi: Can");
+  assert.equal((await depo.getir("Can", "0")).paketler.length, 1);
+
+  const canYeni = await katil(t, port, "Can", canKasa);
+  await canYeni.oku("Ali: herkese duyuru");
+
+  // Çevrimdışı imzalı gönderim zamanı korunur
+  await cik(deniz);
+  await ali.sohbet("@Deniz çevrimdışı zamanlı");
+  const [kayit] = [...depo.satirlar.values()].filter((r) => r.paket.h[3] === "ozel");
+  const zarfZamani = kayit.paket.h[8];
+  assert.equal(typeof zarfZamani, "number");
+  const denizYeni = await katil(t, port, "Deniz", denizKasa);
+  await denizYeni.oku("[Özel] Ali: çevrimdışı zamanlı");
+  assert.equal(denizKasa.oku().gelen.at(-1).zaman, zarfZamani);
+
+  // CLI /gruplar, /tum-gruplar, /kisiler, /grup-uyeler (sen dahil) ve /yardim
+  await ali.sohbet("/gruplar");
+  await ali.oku("Üye olduğun grup yok.");
+  await ali.sohbet("/grup-olustur ekip");
+  await ali.oku("ekip grubu oluşturuldu.");
+  await ali.sohbet("/gruplar");
+  await ali.oku("Grupların: ekip");
+  await canYeni.sohbet("/tum-gruplar");
+  await canYeni.oku("ekip (1 üye · katılabilirsin)");
+  await ali.sohbet("/kisiler");
+  await ali.oku(/^Can \[çevrimiçi · doğrulanmadı\]/);
+  await ali.oku(/^Deniz \[çevrimiçi · doğrulandı\]/);
+  await ali.sohbet("/grup-uyeler ekip");
+  await ali.oku(/^Ali → .* \(sen\)$/);
+  await ali.sohbet("/yardim");
+  await ali.oku(/^Komutlar:/);
+
+  // Bilinmeyen slash komutları broadcast olarak gönderilmez; /gecmis karantinayı sızdırmaz
+  await ali.sohbet("/cikis");
+  await ali.oku("Bilinmeyen komut. Komutları görmek için /yardim yaz.");
+  const eceKasa = bellekKasaAc("Ece", []);
+  const ece = await katil(t, port, "Ece", eceKasa);
+  await ali.sohbet("@Ece KarantinaGizliMetin");
+  await ali.oku("Not: Doğrulanmamış anahtarla şifrelendi: Ece");
+  let eceMesajId;
+  await ece.oku((satir) => {
+    const eslesen = /^\[Doğrulanmamış\] Ali mesaj gönderdi \(([0-9a-f-]+)\)/.exec(satir);
+    assert.ok(eslesen, `Beklenmeyen karantina satırı: ${satir}`);
+    eceMesajId = eslesen[1];
+  });
+  await ece.sohbet("/gecmis");
+  await ece.oku((satir) => {
+    assert.match(satir, /^\[Doğrulanmamış\] Ali mesaj gönderdi/);
+    assert.equal(satir.includes("KarantinaGizliMetin"), false);
+  });
+  await ece.sohbet(`/mesaj-gor ${eceMesajId}`);
+  await ece.oku("[Doğrulanmamış] [Özel] Ali: KarantinaGizliMetin");
+
+  await cik(ece);
+  await cik(canYeni);
 });

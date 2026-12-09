@@ -6,7 +6,8 @@ const net = require("node:net");
 const os = require("node:os");
 const path = require("node:path");
 const { test } = require("node:test");
-const { testSertifikasiOlustur } = require("../test-destek/sertifika");
+const { testCaZinciriOlustur, testSertifikasiOlustur } = require("../test-destek/sertifika");
+const { sertifikaZinciriUret } = require("../tls/sertifika-uret");
 const {
   sertifika, testParolasi, testKasaParolasi, testSunucusu, dinle, kimlikSatiri, satirlariOku, terminalIstemcisi,
 } = require("../test-destek/oturum");
@@ -141,4 +142,44 @@ test("Sertifika dosyası eksikse normal sunucu komutu hata ile kapanır", () => 
   } finally {
     fs.rmSync(klasor, { recursive: true, force: true });
   }
+});
+
+test("Yerel Root CA zinciri güvenilen CA ile doğrulanır, farklı CA ile reddedilir", tlsTesti, async (t) => {
+  const zincir = testCaZinciriOlustur();
+  const baskaZincir = testCaZinciriOlustur();
+  const sunucu = testSunucusu({ key: zincir.key, cert: zincir.cert });
+  const { port } = await dinle(t, sunucu);
+
+  const guvenilen = terminalIstemcisi(t, "Ali", { host: "127.0.0.1", port, ca: zincir.caCert });
+  const oku = satirlariOku(guvenilen.cikis);
+  await oku("Kayıt için /kayit, giriş için /giris yaz.");
+  guvenilen.giris.end();
+  assert.equal(await guvenilen.sonuc, 0);
+
+  const guvensiz = terminalIstemcisi(t, "Deniz", { host: "127.0.0.1", port, ca: baskaZincir.caCert });
+  assert.equal(await guvensiz.sonuc, 1);
+  assert.match(guvensiz.hataCikisi.read().toString(), /TLS bağlantısı kurulamadı/);
+});
+
+test("sertifikaZinciriUret geçici dizinde geçerli Root CA ve LAN SAN sertifikası üretir", (t) => {
+  if (spawnSync("openssl", ["version"], { encoding: "utf8" }).status !== 0) {
+    t.skip("OpenSSL komutu bulunamadı.");
+    return;
+  }
+  const klasor = fs.mkdtempSync(path.join(os.tmpdir(), "bsm451-ca-"));
+  t.after(() => fs.rmSync(klasor, { recursive: true, force: true }));
+
+  const sonuc = sertifikaZinciriUret({ dizin: klasor, gun: 90, ipler: ["192.168.1.50"], dnsler: ["sohbet.local"] });
+  assert.ok(fs.existsSync(sonuc.caSertifika));
+  assert.ok(fs.existsSync(sonuc.sunucuSertifika));
+  assert.match(sonuc.parmakIzi, /^[0-9A-F:]+$/);
+
+  const san = spawnSync("openssl", ["x509", "-in", sonuc.sunucuSertifika, "-noout", "-ext", "subjectAltName"], {
+    encoding: "utf8",
+  });
+  assert.equal(san.status, 0);
+  assert.match(san.stdout, /DNS:localhost/);
+  assert.match(san.stdout, /DNS:sohbet\.local/);
+  assert.match(san.stdout, /IP Address:127\.0\.0\.1/);
+  assert.match(san.stdout, /IP Address:192\.168\.1\.50/);
 });

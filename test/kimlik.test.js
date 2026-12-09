@@ -159,3 +159,31 @@ test("TTY üzerinde kayıt ve giriş parolası ekranda yankılanmaz", testAyarla
   assert.equal(hataCikisi.read(), null);
   assert.equal(giris.isRaw, false);
 });
+
+test("Hesap bazlı deneme sınırı farklı bağlantılardan gelen girişleri sınırlar ve varlığı sızdırmaz", testAyarlari, async (t) => {
+  const { port } = await dinle(t, testSunucusu({ hesapDenemeSiniri: { sinir: 3, sureMs: 60_000 } }));
+  for (const ad of ["Ali", "BilinmeyenHesap"]) {
+    for (let i = 0; i < 3; i++) {
+      const istemci = await baglan(t, port);
+      istemci.yaz(kimlikSatiri("LOGIN", ad, "yanlış sentetik parola"));
+      await istemci.oku(KIMLIK_HATASI + GECERSIZ_KIMLIK);
+      istemci.socket.end();
+      await istemci.kapandi;
+    }
+    const engellenen = await baglan(t, port);
+    engellenen.yaz(kimlikSatiri("LOGIN", ad, "yanlış sentetik parola"));
+    await engellenen.oku(sinirMesaji);
+    await engellenen.kapandi;
+  }
+});
+
+test("Başarılı giriş hesap deneme sınırını sıfırlar ve art arda oturum açmayı kilitlemez", testAyarlari, async (t) => {
+  const { port } = await dinle(t, testSunucusu({ hesapDenemeSiniri: { sinir: 2, sureMs: 60_000 } }));
+  for (let i = 0; i < 4; i++) {
+    const ali = await baglan(t, port);
+    ali.yaz(kimlikSatiri("LOGIN", "Ali", testParolasi));
+    await ali.oku(GIRIS_ONAYI);
+    ali.socket.end();
+    await ali.kapandi;
+  }
+});

@@ -73,13 +73,15 @@ function paketHashi(paket) {
 }
 
 function paketiDogrula(paket, gonderen) {
-  if (!paket || Object.keys(paket).length !== 5 || !Array.isArray(paket.h) || paket.h.length !== 8) {
+  if (!paket || Object.keys(paket).length !== 5 || !Array.isArray(paket.h)
+    || (paket.h.length !== 8 && paket.h.length !== 9)) {
     throw new Error("Geçersiz mesaj zarfı.");
   }
-  const [id, kaynak, hedef, tur, grup, kaynakIz, hedefIz, gecici] = paket.h;
+  const [id, kaynak, hedef, tur, grup, kaynakIz, hedefIz, gecici, zaman] = paket.h;
   if (!mesajKimligiMi(id) || kaynak !== gonderen.ad || !gecerliAd(hedef)
     || !["ozel", "yayin", "grup"].includes(tur) || (tur === "grup" ? !gecerliGrup(grup) : grup !== null)
-    || kaynakIz !== gonderen.parmakIzi || !parmakIziMi(hedefIz)) {
+    || kaynakIz !== gonderen.parmakIzi || !parmakIziMi(hedefIz)
+    || (paket.h.length === 9 && (!Number.isSafeInteger(zaman) || zaman <= 0))) {
     throw new Error("Geçersiz mesaj başlığı.");
   }
   anahtariOku(gecici, "x25519");
@@ -107,7 +109,9 @@ function mesajiSifrele(metin, kaynak, kimlik, hedef, tur, grup) {
     throw new Error(`Mesaj boş olamaz ve en fazla ${MESAJ_BAYT_SINIRI} UTF-8 baytı olabilir.`);
   }
   const { privateKey, publicKey } = generateKeyPairSync("x25519");
-  const h = [randomUUID(), kaynak.ad, hedef.ad, tur, grup, kaynak.parmakIzi, hedef.parmakIzi, acikAnahtar(publicKey)];
+  const h = [
+    randomUUID(), kaynak.ad, hedef.ad, tur, grup, kaynak.parmakIzi, hedef.parmakIzi, acikAnahtar(publicKey), Date.now(),
+  ];
   const nonce = randomBytes(12);
   const key = turetilmisAnahtar(privateKey, hedef.sifreKey, nonce, h);
   try {

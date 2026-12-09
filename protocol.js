@@ -1,7 +1,7 @@
 const ISTEMCI_SATIR_SINIRI = 8 * 1024;
 const SUNUCU_SATIR_SINIRI = 16 * 1024;
 const PAROLA_EN_COK_BAYT = 1024;
-const PAROLA_EN_AZ_KARAKTER = 10;
+const PAROLA_EN_AZ_KARAKTER = 7;
 const PAROLA_DEGISTIR_KOMUTU = "parola-degistir";
 const YENI_PAROLA_HATASI = `Parola en az ${PAROLA_EN_AZ_KARAKTER} karakter ve en fazla ${PAROLA_EN_COK_BAYT} UTF-8 baytı olmalı.`;
 const TLS_BEKLEME_MS = 10_000;

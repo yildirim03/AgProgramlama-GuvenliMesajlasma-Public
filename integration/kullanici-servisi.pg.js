@@ -88,7 +88,7 @@ test("PostgreSQL ve TLS: satır protokolü ile kayıt, doğrulama ve mesajlaşma
     const { rows } = await istemci.query("SELECT password_hash FROM public.users WHERE username = $1", [ad]);
     assert.match(rows[0].password_hash, /^scrypt-v1\$/);
     assert.equal(rows[0].password_hash.includes(testParolasi), false);
-    const yeni = "🔑".repeat(10);
+    const yeni = "🔑".repeat(7);
     await assert.rejects(baglanti.iste(PAROLA_DEGISTIR_KOMUTU, "Yanlış sentetik parola", yeni), /Mevcut hesap parolası yanlış/);
     assert.equal(await baglanti.iste(PAROLA_DEGISTIR_KOMUTU, testParolasi, yeni), true);
     await baglanti.kapandi;

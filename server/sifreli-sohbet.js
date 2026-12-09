@@ -10,7 +10,7 @@ function yanitYaz(socket, yanit) {
 }
 
 // Sunucu zarf imzalarını doğrular ve yönlendirir. Mesaj içeriğini açacak anahtarı yoktur.
-function sifreliSohbetOlustur(depo, oturumlar) {
+function sifreliSohbetOlustur(depo, oturumlar, { gonderimSiniri } = {}) {
   async function uyeOlunanGrubuBul(ad, hedef) {
     if (!gecerliGrup(hedef)) throw new Error(GRUP_ADI_HATASI);
     const grup = await depo.grupUyeleri(hedef);
@@ -25,7 +25,8 @@ function sifreliSohbetOlustur(depo, oturumlar) {
     if (tur === "ozel" && gecerliAd(hedef)) {
       adlar = [hedef];
     } else if (tur === "yayin" && hedef === null) {
-      adlar = [...oturumlar].filter(([uye, socket]) => uye !== ad && socket.e2eHazir).map(([uye]) => uye);
+      const demetler = await depo.tumAnahtarlariBul(ad, ALICI_SINIRI);
+      return { demetler, surum: null };
     } else if (tur === "grup") {
       const grup = await uyeOlunanGrubuBul(ad, hedef);
       adlar = grup.uyeler.filter((uye) => uye !== ad);
@@ -40,6 +41,9 @@ function sifreliSohbetOlustur(depo, oturumlar) {
   }
 
   async function gonder(ad, tur, hedef, surum, paketler) {
+    if (gonderimSiniri && !gonderimSiniri(ad)) {
+      throw new Error("Çok hızlı mesaj gönderiyorsun. Kısa süre sonra tekrar dene.");
+    }
     if (!Array.isArray(paketler) || !paketler.length || paketler.length > ALICI_SINIRI) {
       throw new Error("Geçersiz gönderim paketi.");
     }
@@ -59,8 +63,13 @@ function sifreliSohbetOlustur(depo, oturumlar) {
     // Onay kaybolduysa aynı gönderim, üyelik daha sonra değişse bile yeniden eklenmez.
     if (await depo.kayitDurumu(ad, paketler)) return "Mesaj kabul edildi.";
     const hedefler = await hedefleriBul(ad, tur, hedef);
-    if (surum !== hedefler.surum || hedefler.demetler.length !== alicilar.size
-      || hedefler.demetler.some((demet) => demetiDogrula(demet).parmakIzi !== alicilar.get(demet[0]))) {
+    const gecerliIzler = new Map(hedefler.demetler.map((demet) => [demet[0], demetiDogrula(demet).parmakIzi]));
+    const uyumlu = tur === "yayin"
+      ? surum === null && alicilar.size <= gecerliIzler.size
+        && [...alicilar].every(([alici, iz]) => gecerliIzler.get(alici) === iz)
+      : surum === hedefler.surum && gecerliIzler.size === alicilar.size
+        && [...alicilar].every(([alici, iz]) => gecerliIzler.get(alici) === iz);
+    if (!uyumlu) {
       throw new Error("Alıcılar veya açık anahtarlar değişti. Mesajı yeniden hazırla.");
     }
     await depo.ekle(paketler, tur === "grup" ? hedef : null, surum);
@@ -87,6 +96,13 @@ function sifreliSohbetOlustur(depo, oturumlar) {
       return (await depo.anahtarlariBul(args))[0] ?? null;
     }
     if (komut === "hedefler" && args.length === 2) return hedefleriBul(ad, ...args);
+    if ((komut === "yayin-alicilar" || komut === "kullanicilar") && args.length === 0) {
+      const { demetler } = await hedefleriBul(ad, "yayin", null);
+      return demetler.map((demet) => [demet[0], demet, Boolean(oturumlar.get(demet[0])?.e2eHazir)]);
+    }
+    if (komut === "tum-gruplar" && args.length === 0) {
+      return depo.tumGruplariBul(ad);
+    }
     if (komut === "gonder" && args.length === 4) return gonder(ad, ...args);
     if (komut === "gruplar" && args.length === 1 && (args[0] === null || gecerliGrup(args[0]))) {
       return depo.gruplariBul(ad, args[0]);

@@ -13,6 +13,7 @@ node_modules/
 
 # Log dosyaları
 *.log
+logs/
 
 # Derleme ve geçici dosyalar
 dist/

@@ -155,14 +155,23 @@ test("Web arayüzü kayıt, kasa, karşılıklı doğrulama, şifreli geçmiş v
 
   const { anahtar } = await gecerli(ali, "/api/anahtar", { ad: "Defne" });
   assert.deepEqual(anahtar, { iz: defneninIzi, onceki: null, dogrulandi: false });
-  assert.match((await ali.git("/api/gonder", { ad: "Defne", metin: "deneme" })).veri.hata, /Onaysız anahtar/);
   assert.match((await ali.git("/api/guven", { ad: "Defne", iz: "0".repeat(64) })).veri.hata, /eşleşmiyor/);
+  const ilkTemas = await gecerli(ali, "/api/gonder", { ad: "Defne", metin: "Doğrulanmamış ilk mesaj" });
+  assert.deepEqual(ilkTemas.dogrulanmamis, ["Defne"]);
+  await bekleVeDogrula(async () => (await gecerli(defne, "/api/gecmis?ad=Ali")).mesajlar.length === 1);
+  const karantina = (await gecerli(defne, "/api/gecmis?ad=Ali")).mesajlar[0];
+  assert.equal(karantina.gizli, true);
+  assert.equal(karantina.metin, null);
+  assert.equal(karantina.guven, "dogrulanmamis");
+  assert.equal((await gecerli(defne, "/api/mesaj-gor", { id: karantina.id })).mesaj.goruldu, true);
+  assert.equal((await gecerli(defne, "/api/gecmis?ad=Ali")).mesajlar[0].metin, "Doğrulanmamış ilk mesaj");
+
   await gecerli(ali, "/api/guven", { ad: "Defne", iz: defneninIzi });
   await gecerli(defne, "/api/guven", { ad: "Ali", iz: alininIzi });
   const canli = "Çevrimiçi şifreli mesaj";
   await gecerli(ali, "/api/gonder", { ad: "Defne", metin: canli });
   for (let deneme = 0; deneme < 40 && (await depo.getir("Defne", "0")).paketler.length; deneme++) await bekle(25);
-  assert.equal((await gecerli(defne, "/api/gecmis?ad=Ali")).mesajlar[0]?.metin, canli);
+  assert.equal((await gecerli(defne, "/api/gecmis?ad=Ali")).mesajlar[1]?.metin, canli);
   await gecerli(defne, "/api/cikis", {});
 
   const metin = "Özel mesaj <örnek> | şifreli";
@@ -176,10 +185,10 @@ test("Web arayüzü kayıt, kasa, karşılıklı doğrulama, şifreli geçmiş v
   await gecerli(yenilenen, "/api/giris", { ad: "Defne", parola: testParolasi });
   await gecerli(yenilenen, "/api/kasa", { parola: testKasaParolasi });
   const gelen = await gecerli(yenilenen, "/api/gecmis?ad=Ali");
-  assert.deepEqual(gelen.mesajlar.map(({ metin }) => metin), [canli, metin]);
+  assert.deepEqual(gelen.mesajlar.map(({ metin }) => metin), ["Doğrulanmamış ilk mesaj", canli, metin]);
   assert.equal((await depo.getir("Defne", "0")).paketler.length, 0);
   await gecerli(yenilenen, "/api/bekleyen", {});
-  assert.equal((await gecerli(yenilenen, "/api/gecmis?ad=Ali")).mesajlar.length, 2);
+  assert.equal((await gecerli(yenilenen, "/api/gecmis?ad=Ali")).mesajlar.length, 3);
   await gecerli(ali, "/api/cikis", {});
   await gecerli(ali, "/api/oturum");
   await gecerli(ali, "/api/giris", { ad: "Ali", parola: testParolasi });
@@ -256,7 +265,7 @@ test("Web ayarları yalnız oturum sahibinin hesap parolasını değiştirir ve 
   const { port } = await webHazirla(t);
   const ali = tarayici(port);
   const deniz = tarayici(port);
-  const yeni = "🔑".repeat(10);
+  const yeni = "🔑".repeat(7);
   const istek = { eski: testParolasi, yeni, tekrar: yeni };
   await gecerli(ali, "/api/oturum");
   assert.equal((await ali.git("/api/hesap-parolasi", istek)).durum, 401);
@@ -264,7 +273,7 @@ test("Web ayarları yalnız oturum sahibinin hesap parolasını değiştirir ve 
   await webGirisYap(deniz, "Deniz");
   assert.equal((await ali.git("/api/hesap-parolasi", istek, { "x-csrf-token": null })).durum, 403);
   assert.match((await ali.git("/api/hesap-parolasi", { ...istek, tekrar: "eşleşmeyen" })).veri.hata, /eşleşmiyor/);
-  assert.match((await ali.git("/api/hesap-parolasi", { ...istek, yeni: "🔑".repeat(9), tekrar: "🔑".repeat(9) })).veri.hata, /en az 10 karakter/);
+  assert.match((await ali.git("/api/hesap-parolasi", { ...istek, yeni: "🔑".repeat(6), tekrar: "🔑".repeat(6) })).veri.hata, /en az 7 karakter/);
   assert.match((await ali.git("/api/hesap-parolasi", { ...istek, ad: "Deniz" })).veri.hata, /Geçersiz/);
   assert.match((await ali.git("/api/hesap-parolasi", { ...istek, eski: "yanlış sentetik parola" })).veri.hata, /Mevcut hesap parolası yanlış/);
   const kasaIleAyni = { ...istek, yeni: testKasaParolasi, tekrar: testKasaParolasi };
@@ -359,8 +368,6 @@ test("Grup mesajları web ve terminal arasında gider, çevrimdışı teslim tek
   terminal.giris.write("/grup-katil Özel\n");
   await oku(/Özel grubuna katıldın/);
   const gonder = (metin) => ali.git("/api/gonder", { tur: "grup", ad: "Özel", metin });
-  assert.match((await gonder("doğrulanmamış gönderim")).veri.hata, /Onaysız anahtar/);
-  assert.equal(depo.satirlar.size, 0);
   await gecerli(ali, "/api/guven", { ad: "Deniz", iz: denizIzi });
   terminal.giris.write(`/guven Ali ${aliIzi}\n`);
   await oku("Parmak izi kaydedildi.");
@@ -392,7 +399,7 @@ test("Grup mesajları web ve terminal arasında gider, çevrimdışı teslim tek
   assert.deepEqual((await denizGecmisi()).mesajlar.map(({ metin }) => metin), [webMesaji, cevrimdisi]);
 });
 
-test("Web yayını yalnız uygun çevrimiçi hesaplara ayrı şifreli zarflar gönderir", { timeout: 15_000 }, async (t) => {
+test("Web yayını çevrimdışı dahil tüm kayıtlı hesaplara ayrı şifreli zarflar gönderir", { timeout: 15_000 }, async (t) => {
   const depo = bellekDeposuOlustur();
   const { port } = await webHazirla(t, depo);
   const ali = tarayici(port);
@@ -401,9 +408,11 @@ test("Web yayını yalnız uygun çevrimiçi hesaplara ayrı şifreli zarflar g�
   await webGirisYap(can, "Can");
   await gecerli(can, "/api/cikis", {});
   const yayin = (metin) => ali.git("/api/gonder", { tur: "yayin", metin });
-  const bos = await yayin("Sıfır alıcı");
-  assert.equal(bos.veri.aliciSayisi, 0);
-  assert.equal(bos.veri.bekliyor, false);
+  const canaGiden = await yayin("Çevrimdışı Can dahil");
+  assert.equal(canaGiden.veri.aliciSayisi, 1);
+  assert.deepEqual(canaGiden.veri.dogrulanmamis, ["Can"]);
+  assert.equal((await depo.getir("Can", "0")).paketler.length, 1);
+
   const alicilar = [];
   for (const ad of ["Deniz", "Ece"]) {
     const istemci = tarayici(port);
@@ -411,21 +420,147 @@ test("Web yayını yalnız uygun çevrimiçi hesaplara ayrı şifreli zarflar g�
     await gecerli(istemci, "/api/guven", { ad: "Ali", iz: aliIzi });
     alicilar.push({ ad, istemci, iz });
   }
-  assert.match((await yayin("Onaysız yayın")).veri.hata, /Onaysız anahtar/);
-  assert.equal(depo.satirlar.size, 0);
   for (const { ad, iz } of alicilar) await gecerli(ali, "/api/guven", { ad, iz });
   const metin = "Herkese gizli duyuru";
   const sonuc = await yayin(metin);
-  assert.equal(sonuc.veri.aliciSayisi, 2);
+  assert.equal(sonuc.veri.aliciSayisi, 3);
+  assert.deepEqual(sonuc.veri.dogrulanmamis, ["Can"]);
   const zarflar = [...depo.satirlar.values()].map(({ paket }) => paket);
-  assert.deepEqual(zarflar.map(({ h }) => h[2]).sort(), ["Deniz", "Ece"]);
+  assert.equal(zarflar.length, 4);
   assert.ok(zarflar.every(({ h }) => h[3] === "yayin"));
-  assert.equal(new Set(zarflar.map(({ c }) => c)).size, 2);
   assert.doesNotMatch(JSON.stringify(zarflar), /gizli duyuru/);
   for (const { istemci } of alicilar) {
     await bekleVeDogrula(async () => (await gecerli(istemci, "/api/gecmis?tur=yayin")).mesajlar.some((mesaj) =>
       mesaj.metin === metin && mesaj.gonderen === "Ali"));
   }
-  assert.equal((await gecerli(ali, "/api/gecmis?tur=yayin")).mesajlar[0].metin, metin);
-  assert.equal((await depo.getir("Can", "0")).paketler.length, 0);
+  assert.equal((await gecerli(ali, "/api/gecmis?tur=yayin")).mesajlar.at(-1).metin, metin);
+  assert.equal((await depo.getir("Can", "0")).paketler.length, 2);
+
+  // Çevrimdışı Can giriş yaptığında yayını doğrulanmamış karantina kartı olarak alır
+  await webGirisYap(can, "Can");
+  const canYayin = await gecerli(can, "/api/gecmis?tur=yayin");
+  assert.equal(canYayin.mesajlar.length, 2);
+  assert.ok(canYayin.mesajlar.every((m) => m.gizli === true && m.metin === null));
+  await gecerli(can, "/api/guven", { ad: "Ali", iz: aliIzi });
+  const acilan = await gecerli(can, "/api/gecmis?tur=yayin");
+  assert.deepEqual(acilan.mesajlar.map((m) => m.metin), ["Çevrimdışı Can dahil", metin]);
+});
+
+test("Web keşif, karantina, outbox yönetimi ve SSE olay akışı güvenli çalışır", { timeout: 15_000 }, async (t) => {
+  let simdi = 0;
+  let ekleEngelli = false;
+  const depo = bellekDeposuOlustur();
+  const sariliDepo = {
+    ...depo,
+    async ekle(...args) {
+      if (ekleEngelli) throw new Error("Geçici depo hatası.");
+      return depo.ekle(...args);
+    },
+  };
+  const { port } = await webHazirla(t, sariliDepo, { saat: () => simdi });
+  const ali = tarayici(port);
+  const deniz = tarayici(port);
+  const can = tarayici(port);
+
+  const { iz: aliIzi } = await webGirisYap(ali, "Ali");
+  const { iz: denizIzi } = await webGirisYap(deniz, "Deniz");
+  await webGirisYap(can, "Can");
+  await gecerli(can, "/api/cikis", {});
+  await gecerli(deniz, "/api/guven", { ad: "Ali", iz: aliIzi });
+  await gecerli(ali, "/api/guven", { ad: "Deniz", iz: denizIzi });
+
+  // Kullanıcılar ve tüm gruplar keşif API'leri
+  await gecerli(deniz, "/api/grup", { islem: "olustur", ad: "AgDers" });
+  const { gruplar } = await gecerli(ali, "/api/tum-gruplar", {});
+  assert.deepEqual(gruplar, [{ ad: "AgDers", uyeSayisi: 1, uye: false }]);
+  const { kullanicilar } = await gecerli(ali, "/api/kullanicilar", {});
+  assert.equal(kullanicilar.find((k) => k.ad === "Deniz")?.cevrimici, true);
+  assert.equal(kullanicilar.find((k) => k.ad === "Can")?.cevrimici, false);
+
+  // Yayın alıcıları ve doğrulanmamış alıcıya da gönderim (Can çevrimdışı + onaysız)
+  const { alicilar } = await gecerli(ali, "/api/yayin-alicilar", {});
+  assert.deepEqual(alicilar.map((a) => a.ad).sort(), ["Can", "Deniz"]);
+  const yayin = await gecerli(ali, "/api/gonder", { tur: "yayin", metin: "Herkese duyuru" });
+  assert.equal(yayin.aliciSayisi, 2);
+  assert.deepEqual(yayin.dogrulanmamis, ["Can"]);
+
+  // SSE akışı bağlantıyı açar, yeni mesajda event: degisim verir ve kalanMs süresini uzatmaz
+  simdi = 60_000;
+  const olaylar = [];
+  let sseKapandi = false;
+  const sseIstek = request(`http://127.0.0.1:${port}/api/olaylar`, {
+    method: "GET",
+    headers: { cookie: deniz.cerez, "sec-fetch-site": "same-origin" },
+  }, (res) => {
+    assert.equal(res.statusCode, 200);
+    assert.match(res.headers["content-type"], /^text\/event-stream/);
+    res.setEncoding("utf8");
+    res.on("data", (parca) => olaylar.push(parca));
+    res.on("end", () => { sseKapandi = true; });
+  });
+  sseIstek.end();
+  t.after(() => sseIstek.destroy());
+
+  await bekleVeDogrula(() => olaylar.join("").includes(": bagli"));
+  await gecerli(ali, "/api/gonder", { tur: "ozel", ad: "Deniz", metin: "Anlık SSE gizli metin" });
+  await bekleVeDogrula(() => olaylar.join("").includes("event: degisim"));
+  assert.doesNotMatch(olaylar.join(""), /Anlık SSE gizli metin/);
+  assert.equal((await gecerli(deniz, "/api/durum")).kalanMs, 19 * 60_000);
+
+  // Outbox yönetimi: takılan mesajı tekrar deneme ve silme
+  ekleEngelli = true;
+  const basarisiz1 = await gecerli(ali, "/api/gonder", { tur: "ozel", ad: "Deniz", metin: "Tekrar dene" });
+  assert.equal(basarisiz1.bekliyor, true);
+  const basarisiz2 = await gecerli(ali, "/api/gonder", { tur: "ozel", ad: "Deniz", metin: "Silinecek" });
+  assert.equal(basarisiz2.bekliyor, true);
+  const gecmis = await gecerli(ali, "/api/gecmis?ad=Deniz");
+  const bekleyenler = gecmis.mesajlar.filter((m) => m.bekliyor);
+  assert.equal(bekleyenler.length, 2);
+
+  ekleEngelli = false;
+  await gecerli(ali, "/api/giden-dene", { id: bekleyenler[0].id });
+  await gecerli(ali, "/api/giden-sil", { id: bekleyenler[1].id });
+  const sonGecmis = await gecerli(ali, "/api/gecmis?ad=Deniz");
+  assert.equal(sonGecmis.mesajlar.filter((m) => m.bekliyor).length, 0);
+  assert.ok(sonGecmis.mesajlar.some((m) => m.metin === "Tekrar dene"));
+  assert.ok(!sonGecmis.mesajlar.some((m) => m.metin === "Silinecek"));
+
+  await gecerli(deniz, "/api/cikis", {});
+  await bekleVeDogrula(() => sseKapandi);
+});
+
+test("Web arayüzü çok satırlı metni korur, mesaj-gor özetini günceller ve çoklu alıcı zarf kimliklerini taşır", { timeout: 15_000 }, async (t) => {
+  const { port } = await webHazirla(t);
+  const ali = tarayici(port);
+  const deniz = tarayici(port);
+  const can = tarayici(port);
+  await webGirisYap(ali, "Ali");
+  await webGirisYap(deniz, "Deniz");
+  await webGirisYap(can, "Can");
+
+  // Çok satırlı birebir mesaj alıcıda \n ile korunmalı ve mesaj-gor gizliSayisi değerini sıfırlamalı
+  const cokSatir = "Birinci satır\nİkinci satır\nÜçüncü satır";
+  await gecerli(ali, "/api/gonder", { tur: "ozel", ad: "Deniz", metin: cokSatir });
+  const ilkDurum = await gecerli(deniz, "/api/durum");
+  const aliSohbet = ilkDurum.sohbetler.find((s) => s.tur === "ozel" && s.ad === "Ali");
+  assert.equal(aliSohbet.gizliSayisi, 1);
+  assert.equal(aliSohbet.son, "Doğrulanmamış mesaj");
+
+  const ilkGecmis = await gecerli(deniz, "/api/gecmis?tur=ozel&ad=Ali");
+  assert.equal(ilkGecmis.mesajlar[0].gizli, true);
+  const gorSonuc = await gecerli(deniz, "/api/mesaj-gor", { id: ilkGecmis.mesajlar[0].id });
+  assert.equal(gorSonuc.sohbetler.find((s) => s.tur === "ozel" && s.ad === "Ali").gizliSayisi, 0);
+  const acikGecmis = await gecerli(deniz, "/api/gecmis?tur=ozel&ad=Ali");
+  assert.equal(acikGecmis.mesajlar[0].metin, cokSatir);
+
+  // Çoklu alıcılı yayında gönderen kasasında aliciZarflari listesi bulunmalı
+  await gecerli(ali, "/api/gonder", { tur: "yayin", metin: "Çoklu zarf denetimi" });
+  const yayinGecmis = await gecerli(ali, "/api/gecmis?tur=yayin");
+  const gonderilen = yayinGecmis.mesajlar.at(-1);
+  assert.equal(gonderilen.aliciZarflari.length, 2);
+  assert.deepEqual(gonderilen.aliciZarflari.map((z) => z.alici).sort(), ["Can", "Deniz"]);
+  for (const z of gonderilen.aliciZarflari) {
+    assert.match(z.id, /^[0-9a-f-]{36}$/);
+    assert.match(z.hash, /^[0-9a-f]{64}$/);
+  }
 });

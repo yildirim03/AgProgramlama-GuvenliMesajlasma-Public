@@ -15,10 +15,12 @@ const MESAJ_SAYFA_BOYUTU = 50;
 function kimlikBaglantisiOlustur(ayarlar, komut, satir, yeniMesaj, kapandi) {
   const kimlik = Promise.withResolvers();
   let girisYapildi = false;
+  let protokolAdi = null;
   let sure = setTimeout(() => kapat("TLS bağlantısı zaman aşımına uğradı."), TLS_BEKLEME_MS);
   let socket;
   try {
     socket = tlsBaglantisiKur(ayarlar, () => {
+      protokolAdi = socket.getProtocol?.() ?? "TLS";
       clearTimeout(sure);
       sure = setTimeout(() => kapat("Sunucu kimlik isteğine zamanında yanıt vermedi."), 15_000);
       socket.write(satir);
@@ -66,13 +68,20 @@ function kimlikBaglantisiOlustur(ayarlar, komut, satir, yeniMesaj, kapandi) {
     kapandi(kapanisMesaji);
   });
 
-  return { kimlik: kimlik.promise, protokol, kapat, get kapali() { return socket.destroyed; } };
+  return {
+    kimlik: kimlik.promise, protokol, kapat,
+    get kapali() { return socket.destroyed; },
+    get tlsProtokol() { return protokolAdi; },
+  };
 }
 
 const sohbetKimligi = (tur, ad) => tur + ":" + (ad ?? "");
 
 // Yeni kayıtlar imzalı zarfın türünü kullanır. Eski kasalarda yalnız görüntülenen satır vardır.
-function gelenMesajiOku({ satir, tur, hedef, gonderen }) {
+function gelenMesajiOku(kayit) {
+  const { satir, metin, tur, hedef, gonderen } = kayit;
+  // Güncel kayıtlar çok satırlı metni bozulmadan saklar; eski kasalar için satırdan çözülür.
+  if (tur && typeof metin === "string") return { tur, hedef, gonderen, metin };
   if (typeof satir !== "string") return null;
   if (tur) {
     const etiket = tur === "grup" ? `[${hedef}] ` : tur === "ozel" ? "[Özel] " : "";
@@ -80,11 +89,11 @@ function gelenMesajiOku({ satir, tur, hedef, gonderen }) {
     return satir.startsWith(onek) ? { tur, hedef, gonderen, metin: satir.slice(onek.length) } : null;
   }
 
-  const [, etiket, ad, metin] = /^(?:\[(.+?)\] )?([^:\s]+): ([\s\S]*)$/u.exec(satir) ?? [];
+  const [, etiket, ad, cozulmusMetin] = /^(?:\[(.+?)\] )?([^:\s]+): ([\s\S]*)$/u.exec(satir) ?? [];
   if (!gecerliAd(ad)) return null;
-  if (etiket === "Özel") return { tur: "ozel", hedef: ad, gonderen: ad, metin };
-  if (!etiket) return { tur: "yayin", hedef: null, gonderen: ad, metin };
-  return gecerliGrup(etiket) ? { tur: "grup", hedef: etiket, gonderen: ad, metin } : null;
+  if (etiket === "Özel") return { tur: "ozel", hedef: ad, gonderen: ad, metin: cozulmusMetin };
+  if (!etiket) return { tur: "yayin", hedef: null, gonderen: ad, metin: cozulmusMetin };
+  return gecerliGrup(etiket) ? { tur: "grup", hedef: etiket, gonderen: ad, metin: cozulmusMetin } : null;
 }
 
 function sohbetleriOlustur({ guven, gelen, giden, gonderilen = [] }, gruplar) {
@@ -105,20 +114,35 @@ function sohbetleriOlustur({ guven, gelen, giden, gonderilen = [] }, gruplar) {
     const mesaj = gelenMesajiOku(kayit);
     if (!mesaj) continue;
     const { tur, hedef, gonderen, metin } = mesaj;
-    ekle(tur, hedef, { id: kayit.id, metin, gonderen, zaman: kayit.zaman ?? 0 });
+    const gizli = kayit.guven === "dogrulanmamis" && kayit.goruldu === false;
+    ekle(tur, hedef, {
+      id: kayit.id,
+      metin: gizli ? null : metin,
+      gizli,
+      guven: kayit.guven ?? "dogrulandi",
+      gonderen,
+      gonderenIz: kayit.gonderenIz ?? null,
+      hash: kayit.hash ?? null,
+      zaman: kayit.zaman ?? 0,
+    });
   }
-  for (const { id, tur = "ozel", hedef, metin, zaman = 0 } of gonderilen) {
-    ekle(tur, hedef, { id, metin, zaman, giden: true });
+  for (const { id, tur = "ozel", hedef, metin, zaman = 0, hash = null, aliciSayisi = null, dogrulanmamis = [], aliciZarflari = null } of gonderilen) {
+    ekle(tur, hedef, {
+      id, metin, zaman, giden: true, hash, aliciSayisi,
+      guven: dogrulanmamis.length ? "dogrulanmamis" : "dogrulandi",
+      dogrulanmamis,
+      aliciZarflari,
+    });
   }
-  for (const { id, tur, hedef, metin, zaman = 0, gecmiseAl } of giden) {
-    if (tur === "ozel" || gecmiseAl) ekle(tur, hedef, { id, metin, zaman, giden: true, bekliyor: true });
+  for (const { id, tur, hedef, metin, zaman = 0, gecmiseAl, hash = null, aliciZarflari = null } of giden) {
+    if (tur === "ozel" || gecmiseAl) ekle(tur, hedef, { id, metin, zaman, giden: true, bekliyor: true, hash, aliciZarflari });
   }
   for (const { mesajlar } of sohbetler.values()) mesajlar.sort((a, b) => a.zaman - b.zaman);
   return sohbetler;
 }
 
 // Her tarayıcı oturumu en çok bir TLS bağlantısını ve açık kasayı tutar.
-function webOturumuOlustur(ayarlar, kasaAc = kasayiAc) {
+function webOturumuOlustur(ayarlar, kasaAc = kasayiAc, degisti = () => {}) {
   let durum = "giris";
   let ad = null;
   let uyari = null;
@@ -155,8 +179,11 @@ function webOturumuOlustur(ayarlar, kasaAc = kasayiAc) {
   }
 
   function bekleyenleriAl() {
-    void oturum?.bekleyenleriAl().catch(() => {
-      if (durum === "sohbet") uyari = "Bekleyen mesajlar alınamadı. Yeniden almayı dene.";
+    void oturum?.bekleyenleriAl().then(() => degisti()).catch(() => {
+      if (durum === "sohbet") {
+        uyari = "Bekleyen mesajlar alınamadı. Yeniden almayı dene.";
+        degisti();
+      }
     });
   }
 
@@ -191,6 +218,7 @@ function webOturumuOlustur(ayarlar, kasaAc = kasayiAc) {
         durum = "kesildi";
         uyari = mesaj;
         void kasayiKapat();
+        degisti();
       });
       baglanti = yeni;
       try {
@@ -222,6 +250,11 @@ function webOturumuOlustur(ayarlar, kasaAc = kasayiAc) {
         await acilan.kapat();
         throw new Error("Sunucu bağlantısı kapandı.");
       }
+      const orijinalGuncelle = acilan.guncelle.bind(acilan);
+      acilan.guncelle = async (islem) => {
+        await orijinalGuncelle(islem);
+        degisti();
+      };
       kasa = acilan;
       try {
         oturum = sifreliOturumOlustur({
@@ -264,10 +297,16 @@ function webOturumuOlustur(ayarlar, kasaAc = kasayiAc) {
       if (durum !== "sohbet") return { durum, ad, uyari };
       const ozetler = [...sohbetleriOku().values()].map(({ tur, ad, mesajlar }) => {
         const son = mesajlar.at(-1);
-        return { tur, ad, son: son?.metin.slice(0, 110), zaman: son?.zaman ?? 0 };
+        const gizliSayisi = mesajlar.filter((m) => m.gizli).length;
+        return {
+          tur, ad,
+          son: son ? (son.gizli ? "Doğrulanmamış mesaj" : son.metin.slice(0, 110)) : undefined,
+          zaman: son?.zaman ?? 0,
+          gizliSayisi,
+        };
       });
       ozetler.sort((a, b) => b.zaman - a.zaman || (a.ad ?? "").localeCompare(b.ad ?? "", "tr"));
-      return { durum, ad, uyari, iz: oturum.parmakIzi, surum, sohbetler: ozetler };
+      return { durum, ad, uyari, iz: oturum.parmakIzi, tlsProtokol: baglanti?.tlsProtokol ?? null, surum, sohbetler: ozetler };
     },
     gecmis(tur, ad, once) {
       const tumu = sohbetleriOku().get(sohbetKimligi(tur, ad))?.mesajlar ?? [];
@@ -277,10 +316,15 @@ function webOturumuOlustur(ayarlar, kasaAc = kasayiAc) {
     },
     grupUyesiMi: (ad) => gruplar.has(ad),
     grupUyeleri: (ad) => oturum.grupUyeleri(ad),
+    yayinAlicilari: () => oturum.yayinAlicilari(),
+    tumGruplar: () => oturum.tumGruplariOku(),
+    kullanicilar: () => oturum.kullanicilariOku(),
+    mesajiGoster: (id) => oturum.mesajiGoster(id),
     async grupIsle(islem, ad) {
       const gecerliOturum = oturum;
       const bildirim = await gecerliOturum.grupIsle(islem, ad);
       await gruplariYenile(gecerliOturum);
+      degisti();
       return { bildirim, uye: gruplar.has(ad) };
     },
     anahtar: (ad) => oturum.anahtarDurumu(ad),
@@ -288,6 +332,7 @@ function webOturumuOlustur(ayarlar, kasaAc = kasayiAc) {
       uyari = null;
       await oturum.anahtaraGuven(ad, iz);
       await oturum.bekleyenleriAl();
+      degisti();
     },
     async gonder(tur, ad, metin) {
       try {
@@ -297,6 +342,8 @@ function webOturumuOlustur(ayarlar, kasaAc = kasayiAc) {
         throw hata;
       }
     },
+    gideniTekrarDene: (id) => oturum.gideniTekrarDene(id),
+    gideniSil: (id) => oturum.gideniSil(id),
     bekleyen: () => { uyari = null; return oturum.bekleyenleriAl(); },
     async kapat() {
       durum = "kapali";
