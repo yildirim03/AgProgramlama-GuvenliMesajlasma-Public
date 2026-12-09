@@ -1,0 +1,20 @@
+flowchart LR
+    subgraph BAT["Batuhan'ın cihazı"]
+        WEB["Tarayıcı / Web arayüzü"]
+        KOPRU["Yerel web köprüsü / Node.js"]
+        KASA1["Şifreli anahtar kasası"]
+        WEB <-->|"HTTP / localhost"| KOPRU
+        KOPRU <-->|"Yerel okuma ve yazma"| KASA1
+    end
+    subgraph SUNUCU["Mesaj sunucusu"]
+        TLS["TCP / TLS sohbet sunucusu"]
+        PG[("PostgreSQL<br/>Şifreli zarflar ve SHA-256")]
+        TLS <-->|"SQL"| PG
+    end
+    subgraph DENIZ["Deniz'in cihazı"]
+        CLI["Terminal istemcisi / Node.js"]
+        KASA2["Şifreli anahtar kasası"]
+        CLI <-->|"Yerel okuma ve yazma"| KASA2
+    end
+    KOPRU <-->|"TCP + TLS / E2E şifreli zarf"| TLS
+    CLI <-->|"TCP + TLS / E2E şifreli zarf"| TLS
