@@ -1,0 +1,45 @@
+erDiagram
+    users ||--o| user_public_keys : "sahiptir"
+    users ||--o{ offline_messages : "gonderir (sender_id)"
+    users ||--o{ offline_messages : "alir (recipient_id)"
+    user_public_keys ||--o{ chat_group_members : "uye olur"
+    chat_groups ||--|{ chat_group_members : "icerir"
+
+    users {
+        BIGINT id PK
+        VARCHAR_32 username UK
+        TEXT password_hash
+        TIMESTAMPTZ created_at
+    }
+
+    user_public_keys {
+        BIGINT user_id PK,FK
+        JSONB bundle
+        CHAR_64 fingerprint
+    }
+
+    chat_groups {
+        TEXT name PK
+        UUID revision
+    }
+
+    chat_group_members {
+        TEXT group_name PK,FK
+        BIGINT user_id PK,FK
+    }
+
+    offline_messages {
+        BIGINT id PK
+        UUID message_uuid UK
+        JSONB envelope_header
+        BIGINT sender_id FK
+        BIGINT recipient_id FK
+        BYTEA nonce
+        BYTEA ciphertext
+        BYTEA auth_tag
+        BYTEA signature
+        BYTEA sha256
+        SMALLINT encryption_version
+        TIMESTAMPTZ created_at
+        TIMESTAMPTZ delivered_at
+    }

@@ -32,3 +32,13 @@ coverage/
 *.kasa.kilit/
 AGENTS.md
 docs/
+
+# OpenSSL ara dosyaları ve paket yakalamaları
+*.crt
+*.csr
+*.srl
+*.pcap
+*.pcapng
+
+# Kişisel/akademik teslim raporları yalnızca yerelde tutulur
+/rapor/

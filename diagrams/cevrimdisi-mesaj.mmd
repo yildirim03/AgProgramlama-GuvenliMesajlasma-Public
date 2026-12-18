@@ -12,7 +12,7 @@ sequenceDiagram
     DB-->>S: Açık anahtar(lar) ve parmak izi
     S-->>A: Hedef açık anahtar demeti
 
-    Note over A: Sabitlenmiş iz değiştiyse engelle; yeni ise TOFU.<br/>Geçici X25519 + HKDF-SHA-256 + AES-256-GCM ile şifrele,<br/>Ed25519 ile imzala
+    Note over A: Sabitlenmiş iz değiştiyse engelle, yeni ise TOFU.<br/>Geçici X25519 + HKDF-SHA-256 + AES-256-GCM ile şifrele,<br/>Ed25519 ile imzala
 
     A->>S: Şifreli mesaj zarf(lar)ını gönder
     S->>S: Ed25519 imzasını ve zarf yönlendirmesini doğrula
@@ -27,7 +27,8 @@ sequenceDiagram
     DB-->>S: Şifreli zarf + SHA-256 hash
     S-->>B: Bekleyen zarf
 
-    B->>B: SHA-256, Ed25519 imza ve X25519/GCM ile aç;<br/>yerel şifreli kasaya yaz (doğrulanmamışsa karantinada tut)
+    B->>B: SHA-256, Ed25519 imza ve X25519/GCM ile şifreyi çöz
+    B->>B: Yerel şifreli kasaya yaz (doğrulanmamışsa karantinada tut)
     B->>S: Teslim onayı gönder (UUID + SHA-256)
     S->>DB: delivered_at zamanını güncelle
     DB-->>S: Onay kaydedildi
